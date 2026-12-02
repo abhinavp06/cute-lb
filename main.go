@@ -29,15 +29,7 @@ func main() {
 			continue
 		}
 
-		backendConn, err := getAvailableBackendConnection()
-
-		if err != nil {
-			log.Println("No available backend.. closing client connection") // TODO: add reliability architecture later (writing somewhere else, holding queue, etc.)
-			clientConnection.Close()
-			continue
-		}
-
-		go handleClientConnection(clientConnection, backendConn)
+		go sessionHandler(clientConnection)
 	}
 }
 
@@ -60,45 +52,36 @@ func getAvailableBackendConnection() (net.Conn, error) {
 	return backendConn, nil
 }
 
-func handleClientConnection(clientConn net.Conn, backendConn net.Conn) {
-	defer clientConn.Close()
-	defer backendConn.Close()
+func pipe(src net.Conn, dst net.Conn) {
+	defer src.Close()
+	defer dst.Close()
 
 	buf := make([]byte, 4096)
 
-	go handleBackendResponse(backendConn, clientConn)
-
 	for {
-		n, err := clientConn.Read(buf)
+		n, err := src.Read(buf)
 		if err != nil {
-			log.Println("error while reading from client connection: ", err)
+			log.Println("error while reading from source connection: ", err)
 			return
 		}
 
-		if _, err := backendConn.Write(buf[:n]); err != nil {
-			log.Printf("client→backend: write => %v", err)
+		if _, err := dst.Write(buf[:n]); err != nil {
+			log.Printf("write failure => %v", err)
 			return
 		}
 	}
 }
 
-func handleBackendResponse(backendConn net.Conn, clientConn net.Conn) {
-	defer backendConn.Close()
-	defer clientConn.Close()
+func sessionHandler(clientConn net.Conn) {
+	backendConn, err := getAvailableBackendConnection()
 
-	buf := make([]byte, 4096)
-
-	for {
-		n, err := backendConn.Read(buf)
-		if err != nil {
-			log.Println("error while reading from backend connection: ", err)
-			return
-		}
-
-		_, err = clientConn.Write(buf[:n])
-		if err != nil {
-			log.Printf("backend->client: write => %v", err)
-			return
-		}
+	if err != nil {
+		log.Println("No available backend.. closing client connection") // TODO: add reliability architecture later (writing somewhere else, holding queue, etc.)
+		clientConn.Close()
+		return
 	}
+
+	// start client->backend and backend->client
+	go pipe(clientConn, backendConn)
+	go pipe(backendConn, clientConn)
 }
