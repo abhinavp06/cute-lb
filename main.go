@@ -62,6 +62,7 @@ func getAvailableBackendConnection() (net.Conn, error) {
 
 func handleClientConnection(clientConn net.Conn, backendConn net.Conn) {
 	defer clientConn.Close()
+	defer backendConn.Close()
 
 	buf := make([]byte, 4096)
 
