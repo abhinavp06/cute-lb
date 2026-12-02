@@ -1,3 +1,8 @@
+// TODO
+// 1. Flow control: read vs write speed differences
+// 2. Admission control: holding queue for clients waiting for a free backend
+// 3. Membership control: register/deregister backends
+
 package main
 
 import (
