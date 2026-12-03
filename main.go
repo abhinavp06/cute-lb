@@ -6,7 +6,6 @@
 package main
 
 import (
-	"fmt"
 	"log"
 	"net"
 )
@@ -34,25 +33,31 @@ func main() {
 			continue
 		}
 
-		go sessionHandler(clientConnection)
+		backendAddress := getAvlBackendAddress()
+		if backendAddress == "" {
+			log.Println("No available backend.. closing client connection")
+			clientConnection.Close()
+			continue
+		}
+
+		go sessionHandler(clientConnection, backendAddress)
 	}
 }
 
-func getAvailableBackendConnection() (net.Conn, error) {
+func getAvlBackendAddress() string {
 	if len(backendRegister.backendAddresses) == 0 {
-		log.Println("Failed to fetch an available backed") // TODO: ideally this should be put in some sort of a holding queue.. like let the connection write to a random buffer.. however tradeoff is that the client assumes that the data is okay to go and may mislead the user (unless the connection status is separate from not being able to write through a passthrough.. so that means that the load balancer itself needs to have some sort of a ticking time bomb attached to each incoming client request in case backends fail)
-		return nil, fmt.Errorf("no available backend")
+		return ""
 	}
 
 	backendRegister.lastUsedIndex = (backendRegister.lastUsedIndex + 1) % len(backendRegister.backendAddresses)
-	availableBackendAddress := backendRegister.backendAddresses[backendRegister.lastUsedIndex]
+	return backendRegister.backendAddresses[backendRegister.lastUsedIndex]
+}
 
-	backendConn, err := net.Dial("tcp", availableBackendAddress)
+func createBackendConnection(backendAddress string) (net.Conn, error) {
+	backendConn, err := net.Dial("tcp", backendAddress)
 	if err != nil {
 		return nil, err
 	}
-
-	log.Println("assigning backend conn index: ", backendRegister.lastUsedIndex)
 
 	return backendConn, nil
 }
@@ -77,8 +82,8 @@ func pipe(src net.Conn, dst net.Conn) {
 	}
 }
 
-func sessionHandler(clientConn net.Conn) {
-	backendConn, err := getAvailableBackendConnection()
+func sessionHandler(clientConn net.Conn, backendAddress string) {
+	backendConn, err := createBackendConnection(backendAddress)
 
 	if err != nil {
 		log.Println("No available backend.. closing client connection") // TODO: add reliability architecture later (writing somewhere else, holding queue, etc.)
