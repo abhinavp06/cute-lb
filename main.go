@@ -21,10 +21,14 @@ var backendRegister = &BackendRegister{
 }
 
 func main() {
+	log.Print("starting cute-lb")
+
 	portListener, err := net.Listen("tcp", "127.0.0.1:8080")
 	if err != nil {
 		log.Fatal("Failed to create listener on 127.0.0.1:8080")
 	}
+
+	log.Print("cute-lb started")
 
 	for {
 		clientConnection, err := portListener.Accept()
