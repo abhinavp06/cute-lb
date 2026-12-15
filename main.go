@@ -11,11 +11,6 @@ import (
 	"net"
 )
 
-type BackendRegister struct {
-	backendAddresses []string
-	lastUsedIndex    int
-}
-
 var backendRegister = &BackendRegister{
 	backendAddresses: []string{"127.0.0.1:8081", "127.0.0.1:8082"}, // TODO: add function to accept and add new backends here
 	lastUsedIndex:    -1,
@@ -38,7 +33,7 @@ func main() {
 			continue
 		}
 
-		backendAddress := getAvlBackendAddress()
+		backendAddress := Acquire(backendRegister)
 		if backendAddress == "" {
 			log.Println("No available backend.. closing client connection")
 			clientConnection.Close()
@@ -47,15 +42,6 @@ func main() {
 
 		go sessionHandler(clientConnection, backendAddress)
 	}
-}
-
-func getAvlBackendAddress() string {
-	if len(backendRegister.backendAddresses) == 0 {
-		return ""
-	}
-
-	backendRegister.lastUsedIndex = (backendRegister.lastUsedIndex + 1) % len(backendRegister.backendAddresses)
-	return backendRegister.backendAddresses[backendRegister.lastUsedIndex]
 }
 
 func createBackendConnection(backendAddress string) (net.Conn, error) {
