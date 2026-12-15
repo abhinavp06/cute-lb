@@ -7,6 +7,8 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"log"
 	"net"
 	"os"
@@ -15,21 +17,22 @@ import (
 )
 
 var backendRegister = &BackendRegister{
-	backendAddresses: []string{"127.0.0.1:8081", "127.0.0.1:8082"}, // TODO: add function to accept and add new backends here
+	backendAddresses: []string{":8081", ":8082"}, // TODO: add function to accept and add new backends here
 	lastUsedIndex:    -1,
 }
 
 func main() {
 	log.Print("starting cute-lb")
 
-	err := godotenv.Load()
-	if err != nil {
-		log.Fatal("No .env file found!")
+	// .env is optional: variables may come from the environment instead (e.g. Docker -e, Helm env).
+	// Any other error (e.g. a malformed .env) is still fatal.
+	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		log.Fatal("failed to load .env: ", err)
 	}
 
-	portListener, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("CUTE_LB_PORT"))
+	portListener, err := net.Listen("tcp", ":"+os.Getenv("CUTE_LB_PORT"))
 	if err != nil {
-		log.Fatal("Failed to create listener on 127.0.0.1:" + os.Getenv("CUTE_LB_PORT"))
+		log.Fatal("Failed to create listener on :" + os.Getenv("CUTE_LB_PORT"))
 	}
 
 	log.Print("cute-lb started")
