@@ -53,13 +53,12 @@ func RegisterBackends() {
 }
 
 func Acquire() string {
-	if len(backendRegister.Backends) == 0 {
+	backendCount := len(backendRegister.Backends)
+	if backendCount == 0 {
 		return ""
 	}
 
-	backendRegister.lastUsedIndex = (backendRegister.lastUsedIndex + 1) % len(backendRegister.Backends)
-
-	availableBackend := backendRegister.Backends[backendRegister.lastUsedIndex]
+	availableBackend := backendRegister.Backends[GetRoutingIndex(backendCount)]
 	return net.JoinHostPort(availableBackend.Host, strconv.Itoa(availableBackend.Port))
 }
 
