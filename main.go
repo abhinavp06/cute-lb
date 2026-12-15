@@ -24,7 +24,7 @@ func main() {
 
 	err := godotenv.Load()
 	if err != nil {
-		log.Println("No .env file found, falling back to system environment")
+		log.Fatal("No .env file found!")
 	}
 
 	portListener, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("CUTE_LB_PORT"))
