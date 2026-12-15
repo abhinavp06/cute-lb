@@ -40,49 +40,6 @@ func main() {
 			continue
 		}
 
-		go sessionHandler(clientConnection, backendAddress)
+		go SessionHandler(clientConnection, backendAddress)
 	}
-}
-
-func createBackendConnection(backendAddress string) (net.Conn, error) {
-	backendConn, err := net.Dial("tcp", backendAddress)
-	if err != nil {
-		return nil, err
-	}
-
-	return backendConn, nil
-}
-
-func pipe(src net.Conn, dst net.Conn) {
-	defer src.Close()
-	defer dst.Close()
-
-	buf := make([]byte, 4096)
-
-	for {
-		n, err := src.Read(buf)
-		if err != nil {
-			log.Println("error while reading from source connection: ", err)
-			return
-		}
-
-		if _, err := dst.Write(buf[:n]); err != nil {
-			log.Printf("write failure => %v", err)
-			return
-		}
-	}
-}
-
-func sessionHandler(clientConn net.Conn, backendAddress string) {
-	backendConn, err := createBackendConnection(backendAddress)
-
-	if err != nil {
-		log.Println("No available backend.. closing client connection") // TODO: add reliability architecture later (writing somewhere else, holding queue, etc.)
-		clientConn.Close()
-		return
-	}
-
-	// start client->backend and backend->client
-	go pipe(clientConn, backendConn)
-	go pipe(backendConn, clientConn)
 }
