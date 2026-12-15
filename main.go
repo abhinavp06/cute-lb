@@ -25,6 +25,8 @@ func main() {
 		log.Fatal("failed to load .env: ", err)
 	}
 
+	InitiateRouter()
+
 	// ? for now, assuming all backends are live and then the load balancer is spawned
 	RegisterBackends()
 

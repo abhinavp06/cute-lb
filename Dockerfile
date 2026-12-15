@@ -24,6 +24,7 @@ COPY backends.yaml /app/
 # Default listen port. main.go reads CUTE_LB_PORT; a value in .env does not
 # override this one, because godotenv never overwrites existing variables.
 ENV CUTE_LB_PORT=8080
+ENV CUTE_LB_ROUTING_ALGORITHM=RANDOM
 EXPOSE 8080
 
 # ./.env is optional. It is NOT baked into the image. To use one, mount it:
