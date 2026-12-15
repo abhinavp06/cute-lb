@@ -11,6 +11,8 @@ func validateRoutingStrategy() bool {
 	switch routingStrategy {
 	case "RANDOM":
 		return true
+	case "ROUND_ROBIN":
+		return true
 	default:
 		return false
 	}
@@ -24,10 +26,12 @@ func InitiateRouter() {
 	}
 }
 
-func GetRoutingIndex(backendCount int) int {
+func GetRoutingIndex() int {
 	switch routingStrategy {
 	case "RANDOM":
-		return RandomRouter(backendCount)
+		return RandomRouter(len(Registry.Backends))
+	case "ROUND_ROBIN":
+		return RoundRobinRouter(len(Registry.Backends), Registry.lastUsedIndex)
 	default:
 		return 0
 	}

@@ -28,10 +28,10 @@ type BackendRegister struct {
 	lastUsedIndex int
 }
 
-var backendRegister BackendRegister
+var Registry BackendRegister
 
 func RegisterBackends() {
-	backendRegister.lastUsedIndex = -1
+	Registry.lastUsedIndex = -1
 
 	// parse yaml
 	data, err := os.ReadFile("backends.yaml")
@@ -49,16 +49,19 @@ func RegisterBackends() {
 	}
 
 	// add backends to the register
-	backendRegister.Backends = cfg.Services
+	Registry.Backends = cfg.Services
 }
 
 func Acquire() string {
-	backendCount := len(backendRegister.Backends)
+	backendCount := len(Registry.Backends)
 	if backendCount == 0 {
 		return ""
 	}
 
-	availableBackend := backendRegister.Backends[GetRoutingIndex(backendCount)]
+	routingIndex := GetRoutingIndex()
+	availableBackend := Registry.Backends[routingIndex]
+	Registry.lastUsedIndex = routingIndex
+
 	return net.JoinHostPort(availableBackend.Host, strconv.Itoa(availableBackend.Port))
 }
 
