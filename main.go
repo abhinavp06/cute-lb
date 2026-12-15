@@ -9,6 +9,9 @@ package main
 import (
 	"log"
 	"net"
+	"os"
+
+	"github.com/joho/godotenv"
 )
 
 var backendRegister = &BackendRegister{
@@ -19,9 +22,14 @@ var backendRegister = &BackendRegister{
 func main() {
 	log.Print("starting cute-lb")
 
-	portListener, err := net.Listen("tcp", "127.0.0.1:8080")
+	err := godotenv.Load()
 	if err != nil {
-		log.Fatal("Failed to create listener on 127.0.0.1:8080")
+		log.Println("No .env file found, falling back to system environment")
+	}
+
+	portListener, err := net.Listen("tcp", "127.0.0.1:"+os.Getenv("CUTE_LB_PORT"))
+	if err != nil {
+		log.Fatal("Failed to create listener on 127.0.0.1:" + os.Getenv("CUTE_LB_PORT"))
 	}
 
 	log.Print("cute-lb started")
