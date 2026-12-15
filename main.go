@@ -16,11 +16,6 @@ import (
 	"github.com/joho/godotenv"
 )
 
-var backendRegister = &BackendRegister{
-	backendAddresses: []string{":8081", ":8082"}, // TODO: add function to accept and add new backends here
-	lastUsedIndex:    -1,
-}
-
 func main() {
 	log.Print("starting cute-lb")
 
@@ -29,6 +24,9 @@ func main() {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Fatal("failed to load .env: ", err)
 	}
+
+	// ? for now, assuming all backends are live and then the load balancer is spawned
+	RegisterBackends()
 
 	portListener, err := net.Listen("tcp", ":"+os.Getenv("CUTE_LB_PORT"))
 	if err != nil {
@@ -44,7 +42,7 @@ func main() {
 			continue
 		}
 
-		backendAddress := Acquire(backendRegister)
+		backendAddress := Acquire()
 		if backendAddress == "" {
 			log.Println("No available backend.. closing client connection")
 			clientConnection.Close()

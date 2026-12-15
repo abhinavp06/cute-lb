@@ -20,6 +20,7 @@ FROM gcr.io/distroless/static-debian12:nonroot
 WORKDIR /app
 COPY --from=build /out/cute-lb /app/cute-lb
 
+COPY backends.yaml /app/
 # Default listen port. main.go reads CUTE_LB_PORT; a value in .env does not
 # override this one, because godotenv never overwrites existing variables.
 ENV CUTE_LB_PORT=8080
