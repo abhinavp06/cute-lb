@@ -3,6 +3,8 @@ package main
 import (
 	"log"
 	"net"
+	"net/http"
+	"strconv"
 	"time"
 )
 
@@ -40,11 +42,21 @@ func SessionHandler(clientConn net.Conn, backendAddress string) {
 	go pipe(backendConn, clientConn)
 }
 
+// TODO: return a true or false status for registration / deregistration feature
+func proxyHealthPing(backendHost string, backendHealthPort int, backendHealthRoute string) {
+	backendUrl := net.JoinHostPort(backendHost, strconv.Itoa(backendHealthPort)) + backendHealthRoute
+
+	resp, err := http.Post(backendUrl, "", nil)
+	if err != nil || resp.StatusCode != 200 {
+		log.Printf("Backend %s unhealthy", backendUrl)
+	}
+}
+
 func ProxyPinger() {
 	// ping synchronously with harsh timeout
 	// TODO: thihnk async
-	for i, val := range Registry.Backends {
-		ping()
+	for _, val := range Registry.Backends {
+		proxyHealthPing(val.Host, val.HealthPort, val.HealthRoute)
 		// simulate periodic pinging
 		// TODO: stoppable on deregister or shutdown
 		time.Sleep(30 * time.Second)

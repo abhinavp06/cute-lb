@@ -7,16 +7,17 @@ package main
 import (
 	"log"
 	"net"
-	"os"
 	"strconv"
 
 	"gopkg.in/yaml.v3"
 )
 
 type BackendRegisterServiceConfig struct {
-	Name string `yaml:"name"`
-	Port int    `yaml:"port"`
-	Host string `yaml:"host"`
+	Name        string `yaml:"name"`
+	Port        int    `yaml:"port"`
+	Host        string `yaml:"host"`
+	HealthPort  int    `yaml:"healthPort"`
+	HealthRoute string    `yaml:"healthRoute"`
 }
 
 type BackendRegisterConfig struct {
