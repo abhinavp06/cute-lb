@@ -34,10 +34,7 @@ func RegisterBackends() {
 	Registry.lastUsedIndex = -1
 
 	// parse yaml
-	data, err := os.ReadFile("backends.yaml")
-	if err != nil {
-		log.Fatalf("error reading backend config file: %v", err)
-	}
+	data := ReadYaml("backends.yaml")
 
 	var cfg BackendRegisterConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
@@ -50,6 +47,9 @@ func RegisterBackends() {
 
 	// add backends to the register
 	Registry.Backends = cfg.Services
+
+	// start goroutine to periodically ping all backends for health check
+	go ProxyPinger()
 }
 
 func Acquire() string {
