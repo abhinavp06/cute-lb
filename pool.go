@@ -7,16 +7,17 @@ package main
 import (
 	"log"
 	"net"
-	"os"
 	"strconv"
 
 	"gopkg.in/yaml.v3"
 )
 
 type BackendRegisterServiceConfig struct {
-	Name string `yaml:"name"`
-	Port int    `yaml:"port"`
-	Host string `yaml:"host"`
+	Name        string `yaml:"name"`
+	Port        int    `yaml:"port"`
+	Host        string `yaml:"host"`
+	HealthPort  int    `yaml:"healthPort"`
+	HealthRoute string `yaml:"healthRoute"`
 }
 
 type BackendRegisterConfig struct {
@@ -34,10 +35,7 @@ func RegisterBackends() {
 	Registry.lastUsedIndex = -1
 
 	// parse yaml
-	data, err := os.ReadFile("backends.yaml")
-	if err != nil {
-		log.Fatalf("error reading backend config file: %v", err)
-	}
+	data := ReadYaml("backends.yaml")
 
 	var cfg BackendRegisterConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
@@ -50,6 +48,9 @@ func RegisterBackends() {
 
 	// add backends to the register
 	Registry.Backends = cfg.Services
+
+	// start goroutine to periodically ping all backends for health check
+	go ProxyPinger()
 }
 
 func Acquire() string {
