@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"net"
+	"time"
 )
 
 func pipe(src net.Conn, dst net.Conn) {
@@ -37,4 +38,15 @@ func SessionHandler(clientConn net.Conn, backendAddress string) {
 	// start client->backend and backend->client
 	go pipe(clientConn, backendConn)
 	go pipe(backendConn, clientConn)
+}
+
+func ProxyPinger() {
+	// ping synchronously with harsh timeout
+	// TODO: thihnk async
+	for i, val := range Registry.Backends {
+		ping()
+		// simulate periodic pinging
+		// TODO: stoppable on deregister or shutdown
+		time.Sleep(30 * time.Second)
+	}
 }
