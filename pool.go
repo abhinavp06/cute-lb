@@ -17,7 +17,7 @@ type BackendRegisterServiceConfig struct {
 	Port        int    `yaml:"port"`
 	Host        string `yaml:"host"`
 	HealthPort  int    `yaml:"healthPort"`
-	HealthRoute string    `yaml:"healthRoute"`
+	HealthRoute string `yaml:"healthRoute"`
 }
 
 type BackendRegisterConfig struct {

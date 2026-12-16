@@ -4,6 +4,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 )
@@ -42,23 +43,38 @@ func SessionHandler(clientConn net.Conn, backendAddress string) {
 	go pipe(backendConn, clientConn)
 }
 
+var proxyHealthPingClient = &http.Client{
+	Timeout: 50 * time.Millisecond,
+}
+
 // TODO: return a true or false status for registration / deregistration feature
 func proxyHealthPing(backendHost string, backendHealthPort int, backendHealthRoute string) {
-	backendUrl := net.JoinHostPort(backendHost, strconv.Itoa(backendHealthPort)) + backendHealthRoute
+	backendURL := url.URL{
+		Scheme: "http",
+		Host:   net.JoinHostPort(backendHost, strconv.Itoa(backendHealthPort)),
+		Path:   backendHealthRoute,
+	}
 
-	resp, err := http.Post(backendUrl, "", nil)
+	// TODO: backend metrics can be scraped in the health ping itself
+	resp, err := proxyHealthPingClient.Get(backendURL.String())
 	if err != nil || resp.StatusCode != 200 {
-		log.Printf("Backend %s unhealthy", backendUrl)
+		log.Printf("Backend %s unhealthy", backendURL.String())
+	}
+	if err == nil {
+		resp.Body.Close()
 	}
 }
 
 func ProxyPinger() {
 	// ping synchronously with harsh timeout
 	// TODO: thihnk async
-	for _, val := range Registry.Backends {
-		proxyHealthPing(val.Host, val.HealthPort, val.HealthRoute)
+	for {
+		for _, val := range Registry.Backends {
+			proxyHealthPing(val.Host, val.HealthPort, val.HealthRoute)
+		}
 		// simulate periodic pinging
 		// TODO: stoppable on deregister or shutdown
 		time.Sleep(30 * time.Second)
 	}
+
 }

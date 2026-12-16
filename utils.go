@@ -11,5 +11,5 @@ func ReadYaml(osReadFilePath string) []byte {
 		log.Fatalf("error reading backend config file: %v", err)
 	}
 
-    return data
+	return data
 }
