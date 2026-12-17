@@ -18,7 +18,7 @@ func validateRoutingStrategy() bool {
 	}
 }
 
-func InitiateRouter() {
+func SetRoutingStrategy() {
 	routingStrategy = os.Getenv("CUTE_LB_ROUTING_ALGORITHM")
 
 	if !validateRoutingStrategy() {
