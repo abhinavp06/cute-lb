@@ -13,13 +13,24 @@ flowchart LR
         P -->|which index?| R[Router<br/>router.go]
         R --> A[Algorithms<br/>algorithms.go]
         L --> S[Session handler<br/>proxy.go]
+        P -.starts at registration.-> H[Health pinger<br/>proxy.go]
     end
     Y[(backends.yaml)] -.loaded at startup.-> P
     E[(.env / env vars)] -.strategy, port.-> R
-    S <--> B1[backend_1 :8081]
-    S <--> B2[backend_2 :8082]
-    S <--> B3[backend_3 :8083]
+    subgraph BE[Backends]
+        B1[backend_1<br/>traffic :8081<br/>health :9091]
+        B2[backend_2<br/>traffic :8082<br/>health :9092]
+        B3[backend_3<br/>traffic :8083<br/>health :9093]
+    end
+    S <-->|TCP| B1
+    S <-->|TCP| B2
+    S <-->|TCP| B3
+    H -.HTTP GET every 30s.-> B1
+    H -.-> B2
+    H -.-> B3
 ```
+
+Traffic and health checks use separate ports. Client bytes go to each backend's `port`; the pinger sends `GET` requests to its `healthPort` and `healthRoute`.
 
 ## Request flow
 
@@ -41,13 +52,34 @@ sequenceDiagram
     C-->>B: bytes piped both ways
 ```
 
+## Health checks
+
+```mermaid
+sequenceDiagram
+    participant H as Health pinger
+    participant B as Backend health endpoint
+    loop every 30s
+        loop each backend, one at a time
+            H->>B: GET http://host:healthPort/healthRoute
+            alt 200 OK within 50ms
+                B-->>H: 200
+            else error, timeout or non-200
+                H->>H: log "Backend ... unhealthy"
+            end
+        end
+    end
+```
+
+The pinger starts as a goroutine when the backends are registered. It uses one shared `http.Client` with a 50ms timeout, so a backend that never answers can't stall the loop. It only logs results so far: the router does not skip unhealthy backends yet.
+
 ## Components
 
 - **`main.go`**: loads config, starts the router and pool, accepts connections
-- **`pool.go`**: reads `backends.yaml` into `Registry`, `Acquire()` returns a backend address
+- **`pool.go`**: reads `backends.yaml` into `Registry`, starts the health pinger, `Acquire()` returns a backend address
 - **`router.go`**: validates the strategy, `GetRoutingIndex()` dispatches to an algorithm
 - **`algorithms.go`**: routing algorithms (random, round robin)
-- **`proxy.go`**: dials the backend and pipes bytes in both directions
+- **`proxy.go`**: dials the backend and pipes bytes in both directions; `ProxyPinger()` runs the periodic health checks
+- **`utils.go`**: `ReadYaml()` reads a config file
 
 ## Configuration
 
@@ -63,7 +95,17 @@ services:
   - name: backend_1
     host: "127.0.0.1"
     port: 8081
+    healthPort: 9091
+    healthRoute: "/healthb1"
 ```
+
+| Field | Description |
+|---|---|
+| `name` | Backend name |
+| `host` | Backend host |
+| `port` | Port that client traffic is proxied to |
+| `healthPort` | Port of the backend's HTTP health endpoint |
+| `healthRoute` | Path of the health endpoint; must return `200` when healthy |
 
 ## Running
 
@@ -74,14 +116,14 @@ docker build -t cute-lb .
 docker run -p 8080:8080 cute-lb
 ```
 
-In Docker, `127.0.0.1` means the container itself. Point `backends.yaml` at `host.docker.internal` or at service names.
+In Docker, `127.0.0.1` means the container itself. Point `backends.yaml` at `host.docker.internal` or at service names. The health ports must be reachable from the container too.
 
 ## Roadmap
 
 - [x] Load backends from `backends.yaml`
 - [x] Routing strategies: random, round robin
-- [ ] Runtime backend state + safe concurrency
+- [x] Active health checks: periodic HTTP probe per backend (logs only)
+- [ ] Membership control (reload, drain on deregister) + runtime backend state and safe concurrency *(in progress)*
 - [ ] Connection lifecycle (release on session end)
-- [ ] Health monitoring (active + passive)
-- [ ] Membership control (reload, drain on deregister)
+- [ ] Health monitoring: store results, rise/fall thresholds, passive checks, router skips unhealthy backends
 - [ ] Later: flow control, admission queue
