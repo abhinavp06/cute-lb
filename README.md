@@ -2,6 +2,39 @@
 
 A simple Layer 4 (TCP) load balancer written in Go.
 
+## Philosophy: HOT and CHILL
+
+cute-lb is built around two flows:
+
+- **HOT** is the workhorse that never gets tired. It accepts clients, picks a backend and pipes bytes. It never waits on a file read or a health check.
+- **CHILL** floats around in the background, eating a sandwich. It watches `backends.yaml`, pings backends and decides who is registered.
+
+They meet in one place, the live backend list: CHILL updates it, HOT only picks from it.
+
+```mermaid
+flowchart TB
+    Y[(backends.yaml)] --> BOOT[Boot: read file, first ping]
+    BOOT -->|register| LIVE[(Live backends)]
+
+    subgraph CHILL[CHILL: background]
+        W[Notice file changes] --> PING[Ping backends]
+        PING --> D{Healthy?}
+    end
+
+    Y -.edited while running.-> W
+    D -->|yes: register| LIVE
+    D -->|no: deregister| LIVE
+
+    subgraph HOT[HOT: live traffic]
+        C[Client] --> ACC[Accept] --> PICK[Pick a backend] --> PIPE[Pipe bytes]
+    end
+
+    LIVE -->|read| PICK
+    PIPE <--> B[Backend]
+```
+
+This is the target design. Today the file is read once at boot, every backend in it is registered without a ping, and the pinger only logs.
+
 ## Architecture
 
 ```mermaid
