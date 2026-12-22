@@ -6,17 +6,17 @@ A simple Layer 4 (TCP) load balancer written in Go.
 
 cute-lb is built around two flows:
 
-- **HOT** is the workhorse that never gets tired. It accepts clients, picks a backend and pipes bytes. It never waits on a file read or a health check.
-- **CHILL** floats around in the background, eating a sandwich. It watches `backends.yaml`, pings backends and tells HOT what to add or remove.
+- **HOT** is the star. It does one roll call before the show (reads `backends.yaml`, pings every backend, fills its list), then opens the port and serves clients: accept, pick a backend, pipe bytes. Once the doors are open, it never waits on a file read or a health check.
+- **CHILL** is the selfless workhorse backstage. It watches `backends.yaml`, pings backends and tells HOT what to add or remove, and never asks for applause.
 
-HOT owns the live backend list and is the only one who writes to it. Each round, CHILL takes a fresh copy, compares it with the file, pings, and sends back changes. HOT can also remove a backend by itself when connecting to it fails, but only CHILL can ask for one to be added, because that needs a successful ping. HOT is quick to doubt, CHILL restores trust.
+HOT owns the live backend list and is the only one who writes to it. Each round, CHILL takes a fresh copy, compares it with the file, pings, and sends back changes. HOT can also remove a backend by itself when connecting to it fails, but once it is serving, only CHILL can ask for one to be added, because that needs a successful ping. HOT is quick to doubt, CHILL restores trust.
 
 ```mermaid
 flowchart TB
-    Y[(backends.yaml)] --> BOOT[Boot: read file, first ping]
-    BOOT -->|register| LIVE
+    Y[(backends.yaml)] --> BOOT
 
     subgraph HOT[HOT: live traffic]
+        BOOT[Before opening: read file, first ping] -->|register| LIVE
         C[Client] --> ACC[Accept] --> PICK[Pick a backend] --> DIAL{Connects?}
         DIAL -->|yes| PIPE[Pipe bytes]
         LIVE[(Live backends)] -->|read| PICK
