@@ -49,6 +49,10 @@ func RegisterBackends() {
 	// add backends to the register
 	Registry.Backends = cfg.Services
 
+	// manual ping for now
+	// TODO: main.go TODO #2
+	InitProxyPinger()
+
 	// start goroutine to periodically ping all backends for health check
 	go ProxyPinger()
 }

@@ -17,17 +17,16 @@ import (
 )
 
 func main() {
-	log.Print("starting cute-lb")
+	log.Println("starting cute-lb")
 
-	// .env is optional: variables may come from the environment instead (e.g. Docker -e, Helm env).
-	// Any other error (e.g. a malformed .env) is still fatal.
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Fatal("failed to load .env: ", err)
 	}
 
 	SetRoutingStrategy()
 
-	// ? for now, assuming all backends are live and then the load balancer is spawned
+	// ?? For now, let the load balancer wait till allp ings finish
+	// TODO: optimize by using async pings when on TODO #2
 	RegisterBackends()
 
 	portListener, err := net.Listen("tcp", ":"+os.Getenv("CUTE_LB_PORT"))
@@ -37,6 +36,7 @@ func main() {
 
 	log.Print("cute-lb started")
 
+	// main hot loop
 	for {
 		clientConnection, err := portListener.Accept()
 		if err != nil {
@@ -54,4 +54,3 @@ func main() {
 		go SessionHandler(clientConnection, backendAddress)
 	}
 }
-

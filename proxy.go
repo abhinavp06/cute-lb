@@ -65,6 +65,12 @@ func proxyHealthPing(backendHost string, backendHealthPort int, backendHealthRou
 	}
 }
 
+func InitProxyPinger() {
+	for _, val := range Registry.Backends {
+		proxyHealthPing(val.Host, val.HealthPort, val.HealthRoute)
+	}
+}
+
 func ProxyPinger() {
 	// ping synchronously with harsh timeout
 	// TODO: thihnk async
