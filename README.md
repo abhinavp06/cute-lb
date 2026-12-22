@@ -151,6 +151,14 @@ docker run -p 8080:8080 cute-lb
 
 In Docker, `127.0.0.1` means the container itself. Point `backends.yaml` at `host.docker.internal` or at service names. The health ports must be reachable from the container too.
 
+The image ships with a default `backends.yaml`. To use your own without rebuilding, put it in a folder and mount that folder:
+
+```sh
+docker run -v "$PWD/config:/app/config:ro" -p 8080:8080 cute-lb
+```
+
+The folder must contain a `backends.yaml`. Edits show up inside the running container, but cute-lb only reads the file at startup for now.
+
 ## Roadmap
 
 - [x] Load backends from `backends.yaml`
