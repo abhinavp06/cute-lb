@@ -7,29 +7,31 @@ A simple Layer 4 (TCP) load balancer written in Go.
 cute-lb is built around two flows:
 
 - **HOT** is the workhorse that never gets tired. It accepts clients, picks a backend and pipes bytes. It never waits on a file read or a health check.
-- **CHILL** floats around in the background, eating a sandwich. It watches `backends.yaml`, pings backends and decides who is registered.
+- **CHILL** floats around in the background, eating a sandwich. It watches `backends.yaml`, pings backends and tells HOT what to add or remove.
 
-They meet in one place, the live backend list: CHILL updates it, HOT only picks from it.
+HOT owns the live backend list and is the only one who writes to it. Each round, CHILL takes a fresh copy, compares it with the file, pings, and sends back changes. HOT can also remove a backend by itself when connecting to it fails, but only CHILL can ask for one to be added, because that needs a successful ping. HOT is quick to doubt, CHILL restores trust.
 
 ```mermaid
 flowchart TB
     Y[(backends.yaml)] --> BOOT[Boot: read file, first ping]
-    BOOT -->|register| LIVE[(Live backends)]
-
-    subgraph CHILL[CHILL: background]
-        W[Notice file changes] --> PING[Ping backends]
-        PING --> D{Healthy?}
-    end
-
-    Y -.edited while running.-> W
-    D -->|yes: register| LIVE
-    D -->|no: deregister| LIVE
+    BOOT -->|register| LIVE
 
     subgraph HOT[HOT: live traffic]
-        C[Client] --> ACC[Accept] --> PICK[Pick a backend] --> PIPE[Pipe bytes]
+        C[Client] --> ACC[Accept] --> PICK[Pick a backend] --> DIAL{Connects?}
+        DIAL -->|yes| PIPE[Pipe bytes]
+        LIVE[(Live backends)] -->|read| PICK
+        DIAL -->|no: remove| LIVE
     end
 
-    LIVE -->|read| PICK
+    subgraph CHILL[CHILL: background]
+        W[File changed or 30s passed] --> CMP[Compare file with live copy]
+        CMP --> PING[Ping backends in the file]
+    end
+
+    Y -.-> CMP
+    LIVE -.fresh copy.-> CMP
+    CMP -->|not in file: remove| LIVE
+    PING -->|healthy: add, unhealthy: remove| LIVE
     PIPE <--> B[Backend]
 ```
 
@@ -158,6 +160,10 @@ docker run -v "$PWD/config:/app/config:ro" -p 8080:8080 cute-lb
 ```
 
 The folder must contain a `backends.yaml`. Edits show up inside the running container, but cute-lb only reads the file at startup for now.
+
+## Tradeoffs
+
+- **HOT owns the list, CHILL works from a copy** *(planned)*: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
 
 ## Roadmap
 
