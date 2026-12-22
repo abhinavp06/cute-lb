@@ -46,15 +46,12 @@ func RegisterBackends() {
 		log.Fatal("No backend services found in config. Please update your backends.yaml")
 	}
 
-	// add backends to the register
-	Registry.Backends = cfg.Services
-
 	// manual ping for now
 	// TODO: main.go TODO #2
-	InitProxyPinger()
+	Registry.Backends = ProxyPinger(cfg.Services)
 
 	// start goroutine to periodically ping all backends for health check
-	go ProxyPinger()
+	go PingProxies()
 }
 
 func Acquire() string {
