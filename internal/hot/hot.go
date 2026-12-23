@@ -20,19 +20,19 @@ type register struct {
 
 var registry register
 
-func RegisterBackends(path string) ([]backend.Backend, error) {
+func RegisterBackends(path string) error {
 	backends, err := config.Load(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
 
 	registry.backends = health.CheckAll(backends)
 	registry.lastUsedIndex = -1
 
-	return slices.Clone(registry.backends), nil
+	return nil
 }
 
-func Serve(port string, advice <-chan backend.RegistryAdvice) error {
+func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan<- []backend.Backend) error {
 	portListener, err := net.Listen("tcp", ":"+port)
 	if err != nil {
 		return fmt.Errorf("failed to create listener on :%s: %w", port, err)
@@ -56,6 +56,7 @@ func Serve(port string, advice <-chan backend.RegistryAdvice) error {
 			go sessionHandler(clientConnection, backendAddress)
 		case a := <-advice:
 			apply(a)
+		case liveSnapshots <- slices.Clone(registry.backends):
 		}
 	}
 }

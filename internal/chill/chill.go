@@ -12,20 +12,20 @@ import (
 const interval = 30 * time.Second
 
 // TODO: improve resilience so hot can trust the advice more (retries, thresholds, etc.)
-func Spawn(path string, live []backend.Backend) <-chan backend.RegistryAdvice {
+func Spawn(path string, liveSnapshots <-chan []backend.Backend) <-chan backend.RegistryAdvice {
 	advice := make(chan backend.RegistryAdvice)
 
 	go func() {
 		for {
 			time.Sleep(interval)
-			round(path, live, advice)
+			round(path, liveSnapshots, advice)
 		}
 	}()
 
 	return advice
 }
 
-func round(path string, live []backend.Backend, advice chan<- backend.RegistryAdvice) {
+func round(path string, liveSnapshots <-chan []backend.Backend, advice chan<- backend.RegistryAdvice) {
 	backends, err := config.Load(path)
 	if err != nil {
 		log.Println("CHILL: skipping round:", err)
@@ -33,7 +33,8 @@ func round(path string, live []backend.Backend, advice chan<- backend.RegistryAd
 	}
 
 	// TODO: backends are pinged one by one, so with slow or many backends a round can outlast the interval. Ping in parallel
-	toAdd, toRemove := diff(health.CheckAll(backends), live)
+	healthy := health.CheckAll(backends)
+	toAdd, toRemove := diff(healthy, <-liveSnapshots)
 
 	for _, b := range toAdd {
 		log.Printf("CHILL: advising add %s (%s)", b.Name, b.Address())

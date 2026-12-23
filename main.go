@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 
+	"cute-lb/internal/backend"
 	"cute-lb/internal/chill"
 	"cute-lb/internal/hot"
 	"cute-lb/internal/routing"
@@ -24,14 +25,14 @@ func main() {
 
 	routing.SetStrategy()
 
-	live, err := hot.RegisterBackends(backendsFile)
-	if err != nil {
+	if err := hot.RegisterBackends(backendsFile); err != nil {
 		log.Fatal(err)
 	}
 
-	advice := chill.Spawn(backendsFile, live)
+	liveSnapshots := make(chan []backend.Backend)
+	advice := chill.Spawn(backendsFile, liveSnapshots)
 
-	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice); err != nil {
+	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice, liveSnapshots); err != nil {
 		log.Fatal(err)
 	}
 }
