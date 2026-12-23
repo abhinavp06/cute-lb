@@ -25,6 +25,7 @@ func round(path string, live []backend.Backend) {
 		return
 	}
 
+	// TODO: backends are pinged one by one, so with slow or many backends a round can outlast the interval. Ping in parallel
 	toAdd, toRemove := diff(health.CheckAll(backends), live)
 
 	for _, b := range toAdd {
