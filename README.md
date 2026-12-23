@@ -9,7 +9,7 @@ cute-lb is built around two flows:
 - **HOT** is the star. It does one roll call before the show (reads `backends.yaml`, pings every backend, fills its list), then opens the port and serves clients: accept, pick a backend, pipe bytes. Once the doors are open, it never waits on a file read or a health check.
 - **CHILL** is the selfless workhorse backstage. It watches `backends.yaml`, pings backends and tells HOT what to add or remove, and never asks for applause.
 
-HOT owns the live backend list and is the only one who writes to it. Each round, CHILL takes a fresh copy, compares it with the file, pings, and sends back changes. HOT can also remove a backend by itself when connecting to it fails, but once it is serving, only CHILL can ask for one to be added, because that needs a successful ping. HOT is quick to doubt, CHILL restores trust.
+HOT owns the live backend list and is the only one who writes to it. Each round, CHILL reads the file, pings every backend in it, compares the healthy ones with a fresh copy of the live list, and sends HOT its advice: what to add and what to remove. HOT trusts that advice and only changes the list when CHILL says so. HOT may be the star, but CHILL is the real backbone.
 
 ```mermaid
 flowchart TB
@@ -17,21 +17,18 @@ flowchart TB
 
     subgraph HOT[HOT: live traffic]
         BOOT[Before opening: read file, first ping] -->|register| LIVE
-        C[Client] --> ACC[Accept] --> PICK[Pick a backend] --> DIAL{Connects?}
-        DIAL -->|yes| PIPE[Pipe bytes]
+        C[Client] --> ACC[Accept] --> PICK[Pick a backend] --> PIPE[Pipe bytes]
         LIVE[(Live backends)] -->|read| PICK
-        DIAL -->|no: remove| LIVE
     end
 
     subgraph CHILL[CHILL: background]
-        W[File changed or 30s passed] --> CMP[Compare file with live copy]
-        CMP --> PING[Ping backends in the file]
+        W[Every 30s] --> PING[Read file, ping backends in it]
+        PING -->|healthy ones| CMP[Compare with live copy]
     end
 
-    Y -.-> CMP
+    Y -.-> PING
     LIVE -.fresh copy.-> CMP
-    CMP -->|not in file: remove| LIVE
-    PING -->|healthy: add, unhealthy: remove| LIVE
+    CMP -->|advice: add / remove| LIVE
     PIPE <--> B[Backend]
 ```
 
@@ -164,6 +161,7 @@ The folder must contain a `backends.yaml`. Edits show up inside the running cont
 ## Tradeoffs
 
 - **HOT owns the list, CHILL works from a copy** *(planned)*: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
+- **HOT only listens to CHILL** *(planned)*: a backend that dies between rounds keeps getting clients for up to 30s, in exchange for one simple source of advice.
 
 ## Roadmap
 
