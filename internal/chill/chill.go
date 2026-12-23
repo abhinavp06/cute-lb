@@ -11,14 +11,21 @@ import (
 
 const interval = 30 * time.Second
 
-func Spawn(path string, live []backend.Backend) {
-	for {
-		time.Sleep(interval)
-		round(path, live)
-	}
+// TODO: improve resilience so hot can trust the advice more (retries, thresholds, etc.)
+func Spawn(path string, live []backend.Backend) <-chan backend.RegistryAdvice {
+	advice := make(chan backend.RegistryAdvice)
+
+	go func() {
+		for {
+			time.Sleep(interval)
+			round(path, live, advice)
+		}
+	}()
+
+	return advice
 }
 
-func round(path string, live []backend.Backend) {
+func round(path string, live []backend.Backend, advice chan<- backend.RegistryAdvice) {
 	backends, err := config.Load(path)
 	if err != nil {
 		log.Println("CHILL: skipping round:", err)
@@ -29,9 +36,11 @@ func round(path string, live []backend.Backend) {
 	toAdd, toRemove := diff(health.CheckAll(backends), live)
 
 	for _, b := range toAdd {
-		log.Printf("CHILL: would add %s (%s)", b.Name, b.Address())
+		log.Printf("CHILL: advising add %s (%s)", b.Name, b.Address())
+		advice <- backend.RegistryAdvice{Action: backend.Add, Backend: b}
 	}
 	for _, b := range toRemove {
-		log.Printf("CHILL: would remove %s (%s)", b.Name, b.Address())
+		log.Printf("CHILL: advising remove %s (%s)", b.Name, b.Address())
+		advice <- backend.RegistryAdvice{Action: backend.Remove, Backend: b}
 	}
 }

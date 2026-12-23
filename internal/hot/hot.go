@@ -32,7 +32,7 @@ func RegisterBackends(path string) ([]backend.Backend, error) {
 	return slices.Clone(registry.backends), nil
 }
 
-func Serve(port string) error {
+func Serve(port string, advice <-chan backend.RegistryAdvice) error {
 	portListener, err := net.Listen("tcp", ":"+port)
 	if err != nil {
 		return fmt.Errorf("failed to create listener on :%s: %w", port, err)

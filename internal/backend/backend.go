@@ -16,3 +16,15 @@ type Backend struct {
 func (b Backend) Address() string {
 	return net.JoinHostPort(b.Host, strconv.Itoa(b.Port))
 }
+
+type Action string
+
+const (
+	Add    Action = "add"
+	Remove Action = "remove"
+)
+
+type RegistryAdvice struct {
+	Action  Action
+	Backend Backend
+}

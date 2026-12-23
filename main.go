@@ -29,9 +29,9 @@ func main() {
 		log.Fatal(err)
 	}
 
-	go chill.Spawn(backendsFile, live)
+	advice := chill.Spawn(backendsFile, live)
 
-	if err := hot.Serve(os.Getenv("CUTE_LB_PORT")); err != nil {
+	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice); err != nil {
 		log.Fatal(err)
 	}
 }
