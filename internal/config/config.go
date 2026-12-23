@@ -29,5 +29,13 @@ func Load(path string) ([]backend.Backend, error) {
 		return nil, errors.New("no backend services found in config, please update your backends.yaml")
 	}
 
+	seen := make(map[string]string, len(cfg.Services))
+	for _, b := range cfg.Services {
+		if first, ok := seen[b.Address()]; ok {
+			return nil, fmt.Errorf("duplicate backend address %s: used by %q and %q", b.Address(), first, b.Name)
+		}
+		seen[b.Address()] = b.Name
+	}
+
 	return cfg.Services, nil
 }
