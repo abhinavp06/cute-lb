@@ -12,6 +12,7 @@ import (
 	"cute-lb/internal/routing"
 )
 
+// TODO: emit events on add/remove later (metrics, etc.)
 type register struct {
 	backends      []backend.Backend
 	lastUsedIndex int
