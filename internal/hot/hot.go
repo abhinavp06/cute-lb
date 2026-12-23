@@ -40,6 +40,27 @@ func Serve(port string, advice <-chan backend.RegistryAdvice) error {
 
 	log.Print("cute-lb started")
 
+	clients := make(chan net.Conn)
+	go acceptClients(portListener, clients)
+
+	for {
+		select {
+		case clientConnection := <-clients:
+			backendAddress := acquire()
+			if backendAddress == "" {
+				log.Println("No available backend.. closing client connection")
+				clientConnection.Close()
+				continue
+			}
+
+			go sessionHandler(clientConnection, backendAddress)
+		case a := <-advice:
+			apply(a)
+		}
+	}
+}
+
+func acceptClients(portListener net.Listener, clients chan<- net.Conn) {
 	for {
 		clientConnection, err := portListener.Accept()
 		if err != nil {
@@ -47,14 +68,23 @@ func Serve(port string, advice <-chan backend.RegistryAdvice) error {
 			continue
 		}
 
-		backendAddress := acquire()
-		if backendAddress == "" {
-			log.Println("No available backend.. closing client connection")
-			clientConnection.Close()
-			continue
-		}
+		clients <- clientConnection
+	}
+}
 
-		go sessionHandler(clientConnection, backendAddress)
+func apply(a backend.RegistryAdvice) {
+	sameAddress := func(b backend.Backend) bool {
+		return b.Address() == a.Backend.Address()
+	}
+	registered := slices.ContainsFunc(registry.backends, sameAddress)
+
+	switch {
+	case a.Action == backend.Add && !registered:
+		registry.backends = append(registry.backends, a.Backend)
+		log.Printf("HOT: added %s (%s)", a.Backend.Name, a.Backend.Address())
+	case a.Action == backend.Remove && registered:
+		registry.backends = slices.DeleteFunc(registry.backends, sameAddress)
+		log.Printf("HOT: removed %s (%s)", a.Backend.Name, a.Backend.Address())
 	}
 }
 
