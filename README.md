@@ -154,6 +154,44 @@ sequenceDiagram
 
 Two backends are the same if their `host:port` is the same. Removing a backend only affects new clients, open sessions carry on until they end.
 
+### Admission control (planned)
+
+Not built yet, this is the agreed design. The idea is trust: a client that got in is either connected or told no within 5 seconds, and a short blip (like a backend restarting during a deploy) only looks like a slow start.
+
+```mermaid
+flowchart TB
+    A["client accepted<br/>5s starts"] --> E{"live list empty?"}
+    E -->|no| D1["pick a backend, dial"]
+    D1 -->|ok| S[session]
+    D1 -->|fails| D2["pick another, dial"]
+    D2 -->|ok| S
+    D2 -->|fails| F{"queue full?"}
+    E -->|yes| F
+    F -->|yes| X[close]
+    F -->|no| Q["holding queue"]
+    Q -->|5s are up| X
+    Q -->|"CHILL: round done,<br/>live list not empty"| E
+```
+
+While someone is waiting, HOT tells CHILL, and CHILL runs its normal round early instead of waiting for the 30s:
+
+```mermaid
+flowchart TB
+    W["wait for whichever comes first:<br/>30s passed, or HOT says someone is waiting"] --> R["read file, ping, diff with live copy"]
+    R --> V["advice to HOT: add / remove"]
+    V --> N["tell HOT: round done"]
+    N --> W
+```
+
+| Limit | Value |
+|---|---|
+| Longest wait, counted from accept and including dials | 5s |
+| One dial | 1s |
+| Clients in the queue | 1,024, then new ones are closed |
+| Early CHILL rounds while someone waits | at most every 200ms |
+
+HOT owns the queue and the 5s limit, CHILL owns the knocking. New clients take the normal path and don't line up behind the queue, so a few dead backends can't stall everyone else.
+
 ## Configuration
 
 | Variable | Values | Description |
@@ -205,17 +243,19 @@ The folder must contain a `backends.yaml`. Edits to it are picked up by the runn
 
 - **HOT owns the list, CHILL works from a copy**: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
 - **HOT only listens to CHILL**: a backend that dies between rounds keeps getting clients for up to 30s, in exchange for one simple source of advice.
+- **Picking a backend is blind**: cute-lb has no max connections per backend and looks at no backend metrics. A swamped backend that still accepts connections keeps getting clients, in exchange for simple routing.
 
 ## Roadmap
 
 - [x] Routing strategies: random, round robin
 - [x] Membership control: register healthy backends at boot, add and remove them while running
-- [ ] Admission control: hold clients while no backend is free
+- [ ] Admission control: try another backend when a dial fails, then hold the client for a short while
 - [ ] Flow control: read vs write speed differences
 
 Hardening:
 
 - [ ] Raise the 50ms ping timeout, or only remove a backend after a few failed pings
+- [ ] Add a timeout to the backend dial
 - [ ] Ping in parallel
 - [ ] Clean shutdown
 - [ ] Keep a panic in CHILL from taking HOT down
