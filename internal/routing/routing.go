@@ -1,7 +1,8 @@
-package main
+package routing
 
 import (
 	"log"
+	"math/rand/v2"
 	"os"
 )
 
@@ -18,7 +19,7 @@ func validateRoutingStrategy() bool {
 	}
 }
 
-func SetRoutingStrategy() {
+func SetStrategy() {
 	routingStrategy = os.Getenv("CUTE_LB_ROUTING_ALGORITHM")
 
 	if !validateRoutingStrategy() {
@@ -26,13 +27,22 @@ func SetRoutingStrategy() {
 	}
 }
 
-func GetRoutingIndex() int {
+func NextIndex(backendCount int, lastUsedIndex int) int {
 	switch routingStrategy {
 	case "RANDOM":
-		return RandomRouter(len(Registry.Backends))
+		return randomRouter(backendCount)
 	case "ROUND_ROBIN":
-		return RoundRobinRouter(len(Registry.Backends), Registry.lastUsedIndex)
+		return roundRobinRouter(backendCount, lastUsedIndex)
 	default:
 		return 0
 	}
+}
+
+// ROUTING ALGORITHMS
+func randomRouter(backendCount int) int {
+	return rand.IntN(backendCount)
+}
+
+func roundRobinRouter(backendCount int, lastUsedIndex int) int {
+	return (lastUsedIndex + 1) % backendCount
 }
