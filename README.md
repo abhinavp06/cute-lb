@@ -32,86 +32,127 @@ flowchart TB
     PIPE <--> B[Backend]
 ```
 
-This is the target design. Today the file is read once at boot, every backend in it is registered without a ping, and the pinger only logs.
-
 ## Architecture
 
 ```mermaid
-flowchart LR
-    C1[Client] --> L
-    C2[Client] --> L
-    subgraph LB[cute-lb]
-        L[Listener<br/>main.go] --> P[Pool<br/>pool.go]
-        P -->|which index?| R[Router<br/>router.go]
-        R --> A[Algorithms<br/>algorithms.go]
-        L --> S[Session handler<br/>proxy.go]
-        P -.starts at registration.-> H[Health pinger<br/>proxy.go]
+flowchart TB
+    CL[Clients] --> ACC
+
+    subgraph LB[cute-lb, one process]
+        MAIN["main.go<br/>wires HOT and CHILL together"]
+
+        subgraph HOT["internal/hot"]
+            ACC["acceptClients<br/>goroutine"] ==>|clients| LOOP{{"Serve: select loop<br/>owns the live list"}}
+            LOOP -->|one goroutine per client| SES["sessionHandler<br/>dial, then pipe both ways"]
+        end
+
+        subgraph CHILL["internal/chill"]
+            ROUND["round, every 30s<br/>load, ping, diff"]
+        end
+
+        LOOP ==>|liveSnapshots| ROUND
+        ROUND ==>|advice: add / remove| LOOP
     end
-    Y[(backends.yaml)] -.loaded at startup.-> P
-    E[(.env / env vars)] -.strategy, port.-> R
-    subgraph BE[Backends]
-        B1[backend_1<br/>traffic :8081<br/>health :9091]
-        B2[backend_2<br/>traffic :8082<br/>health :9092]
-        B3[backend_3<br/>traffic :8083<br/>health :9093]
-    end
-    S <-->|TCP| B1
-    S <-->|TCP| B2
-    S <-->|TCP| B3
-    H -.HTTP GET every 30s.-> B1
-    H -.-> B2
-    H -.-> B3
+
+    MAIN -.starts.-> HOT
+    MAIN -.starts.-> CHILL
+    Y[(backends.yaml)] -->|at boot| HOT
+    Y -->|every round| ROUND
+    SES <-->|TCP, port| B["Backends"]
+    ROUND -.->|HTTP GET, healthPort| B
 ```
 
-Traffic and health checks use separate ports. Client bytes go to each backend's `port`; the pinger sends `GET` requests to its `healthPort` and `healthRoute`.
+Thick arrows are Go channels. HOT and CHILL never import each other, they only meet through these:
 
-## Request flow
+| Channel | From -> to | Carries |
+|---|---|---|
+| `clients` | accept goroutine -> HOT | a new client connection |
+| `liveSnapshots` | HOT -> CHILL | a copy of the live list |
+| `advice` | CHILL -> HOT | one backend and what to do with it (`add` or `remove`) |
+
+All three are unbuffered, so the sender waits until the other side is ready. HOT handles one message at a time, so picking a backend and changing the list can never collide, and no lock is needed.
+
+### Packages
+
+| Package | What it does | Imports |
+|---|---|---|
+| `main` | loads the env, sets the strategy, starts HOT and CHILL. The only one that connects the two | `backend`, `chill`, `hot`, `routing` |
+| `internal/backend` | the `Backend` struct, its address, and `RegistryAdvice` | - |
+| `internal/config` | reads and validates `backends.yaml`, returns errors instead of exiting | `backend` |
+| `internal/health` | pings one backend or all of them | `backend` |
+| `internal/routing` | random and round robin | - |
+| `internal/hot` | live list, select loop, sessions | `backend`, `config`, `health`, `routing` |
+| `internal/chill` | the 30s round and the diff | `backend`, `config`, `health` |
+
+## Flows
+
+### Boot
+
+```mermaid
+flowchart LR
+    E["load env,<br/>set strategy"] --> R["read<br/>backends.yaml"]
+    R -->|bad file| X[exit]
+    R -->|ok| P["ping every backend"]
+    P --> L["register the<br/>healthy ones"]
+    L --> C["start CHILL"] --> O["open the port"]
+```
+
+If no backend is healthy, cute-lb still starts. Clients are closed until CHILL finds a backend.
+
+### A client connects
 
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant L as Listener
-    participant P as Pool
-    participant R as Router
-    participant S as Session
+    participant A as Accept goroutine
+    participant H as HOT loop
+    participant S as Session goroutine
     participant B as Backend
-    C->>L: TCP connect
-    L->>P: Acquire()
-    P->>R: GetRoutingIndex()
-    R-->>P: index
-    P-->>L: host:port
-    L->>S: go SessionHandler()
-    S->>B: dial
-    C-->>B: bytes piped both ways
-```
-
-## Health checks
-
-```mermaid
-sequenceDiagram
-    participant H as Health pinger
-    participant B as Backend health endpoint
-    loop every 30s
-        loop each backend, one at a time
-            H->>B: GET http://host:healthPort/healthRoute
-            alt 200 OK within 50ms
-                B-->>H: 200
-            else error, timeout or non-200
-                H->>H: log "Backend ... unhealthy"
-            end
+    C->>A: TCP connect
+    A->>H: clients
+    H->>H: pick a backend (routing)
+    alt live list is empty
+        H-->>C: close
+    else
+        H->>S: go sessionHandler
+        S->>B: dial
+        alt dial fails
+            S-->>C: close
+        else
+            C-->>B: bytes piped both ways
         end
     end
 ```
 
-The pinger starts as a goroutine when the backends are registered. It uses one shared `http.Client` with a 50ms timeout, so a backend that never answers can't stall the loop. It only logs results so far: the router does not skip unhealthy backends yet.
+### A CHILL round
 
-## Components
+```mermaid
+sequenceDiagram
+    participant F as backends.yaml
+    participant C as CHILL
+    participant B as Backends
+    participant H as HOT loop
+    loop every 30s
+        C->>F: read and validate
+        Note over C,F: bad file: log it, skip the round
+        C->>B: GET healthRoute, one at a time
+        B-->>C: 200 within 50ms means healthy
+        H->>C: liveSnapshots
+        C->>C: diff healthy with live
+        C->>H: advice, one per change
+        H->>H: update the live list
+    end
+```
 
-- **`main.go`**: loads config, starts the router and pool, accepts connections
-- **`pool.go`**: reads `backends.yaml` into `Registry`, starts the health pinger, `Acquire()` returns a backend address
-- **`router.go`**: validates the strategy, `GetRoutingIndex()` dispatches to an algorithm
-- **`algorithms.go`**: routing algorithms (random, round robin)
-- **`proxy.go`**: dials the backend and pipes bytes in both directions; `ProxyPinger()` runs the periodic health checks
-- **`utils.go`**: `ReadYaml()` reads a config file
+| In the file | Ping | Live now | Advice |
+|---|---|---|---|
+| yes | ok | no | add |
+| yes | ok | yes | - |
+| yes | fails | yes | remove |
+| yes | fails | no | - |
+| no | not pinged | yes | remove |
+
+Two backends are the same if their `host:port` is the same. Removing a backend only affects new clients, open sessions carry on until they end.
 
 ## Configuration
 
@@ -139,6 +180,8 @@ services:
 | `healthPort` | Port of the backend's HTTP health endpoint |
 | `healthRoute` | Path of the health endpoint; must return `200` when healthy |
 
+The file can be edited while cute-lb is running, changes are picked up within about 30s. A file that is broken, empty, or uses the same `host:port` twice is rejected: at boot cute-lb exits, later it logs the error and keeps the current list.
+
 ## Running
 
 ```sh
@@ -156,19 +199,24 @@ The image ships with a default `backends.yaml`. To use your own without rebuildi
 docker run -v "$PWD/config:/app/config:ro" -p 8080:8080 cute-lb
 ```
 
-The folder must contain a `backends.yaml`. Edits show up inside the running container, but cute-lb only reads the file at startup for now.
+The folder must contain a `backends.yaml`. Edits to it are picked up by the running container.
 
 ## Tradeoffs
 
-- **HOT owns the list, CHILL works from a copy** *(planned)*: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
-- **HOT only listens to CHILL** *(planned)*: a backend that dies between rounds keeps getting clients for up to 30s, in exchange for one simple source of advice.
+- **HOT owns the list, CHILL works from a copy**: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
+- **HOT only listens to CHILL**: a backend that dies between rounds keeps getting clients for up to 30s, in exchange for one simple source of advice.
 
 ## Roadmap
 
-- [x] Load backends from `backends.yaml`
 - [x] Routing strategies: random, round robin
-- [x] Active health checks: periodic HTTP probe per backend (logs only)
-- [ ] Membership control (reload, drain on deregister) + runtime backend state and safe concurrency *(in progress)*
-- [ ] Connection lifecycle (release on session end)
-- [ ] Health monitoring: store results, rise/fall thresholds, passive checks, router skips unhealthy backends
-- [ ] Later: flow control, admission queue
+- [x] Membership control: register healthy backends at boot, add and remove them while running
+- [ ] Admission control: hold clients while no backend is free
+- [ ] Flow control: read vs write speed differences
+
+Hardening:
+
+- [ ] Raise the 50ms ping timeout, or only remove a backend after a few failed pings
+- [ ] Ping in parallel
+- [ ] Clean shutdown
+- [ ] Keep a panic in CHILL from taking HOT down
+- [ ] Health metrics
