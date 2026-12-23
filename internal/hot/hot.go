@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"slices"
 
 	"cute-lb/internal/backend"
 	"cute-lb/internal/config"
@@ -18,16 +19,16 @@ type register struct {
 
 var registry register
 
-func RegisterBackends(path string) error {
+func RegisterBackends(path string) ([]backend.Backend, error) {
 	backends, err := config.Load(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	registry.backends = health.CheckAll(backends)
 	registry.lastUsedIndex = -1
 
-	return nil
+	return slices.Clone(registry.backends), nil
 }
 
 func Serve(port string) error {

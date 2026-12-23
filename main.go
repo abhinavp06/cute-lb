@@ -6,11 +6,14 @@ import (
 	"log"
 	"os"
 
+	"cute-lb/internal/chill"
 	"cute-lb/internal/hot"
 	"cute-lb/internal/routing"
 
 	"github.com/joho/godotenv"
 )
+
+const backendsFile = "backends.yaml"
 
 func main() {
 	log.Println("starting cute-lb")
@@ -21,9 +24,12 @@ func main() {
 
 	routing.SetStrategy()
 
-	if err := hot.RegisterBackends("backends.yaml"); err != nil {
+	live, err := hot.RegisterBackends(backendsFile)
+	if err != nil {
 		log.Fatal(err)
 	}
+
+	go chill.Spawn(backendsFile, live)
 
 	if err := hot.Serve(os.Getenv("CUTE_LB_PORT")); err != nil {
 		log.Fatal(err)
