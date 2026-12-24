@@ -36,9 +36,10 @@ func main() {
 	}
 
 	liveSnapshots := make(chan []backend.Backend)
-	advice := chill.Spawn(backendsFile, liveSnapshots)
+	waiting := make(chan struct{})
+	advice, roundDone := chill.Spawn(backendsFile, liveSnapshots, waiting)
 
-	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice, liveSnapshots); err != nil {
+	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice, roundDone, liveSnapshots, waiting); err != nil {
 		log.Fatal(err)
 	}
 }

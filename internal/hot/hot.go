@@ -41,7 +41,7 @@ func RegisterBackends(path string) error {
 	return nil
 }
 
-func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan<- []backend.Backend) error {
+func Serve(port string, advice <-chan backend.RegistryAdvice, roundDone <-chan struct{}, liveSnapshots chan<- []backend.Backend, waiting chan<- struct{}) error {
 	portListener, err := net.Listen("tcp", ":"+port)
 	if err != nil {
 		return fmt.Errorf("failed to create listener on :%s: %w", port, err)
@@ -57,8 +57,10 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 
 	for {
 		var tick <-chan time.Time
+		var nudge chan<- struct{}
 		if len(queue) > 0 {
 			tick = ticker.C
+			nudge = waiting
 		}
 
 		select {
@@ -73,11 +75,13 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 			assign(c, retries)
 		case a := <-advice:
 			apply(a)
-			if a.Action == backend.Add {
+		case <-roundDone:
+			if len(registry.backends) > 0 {
 				release(retries)
 			}
 		case <-tick:
 			dropExpired()
+		case nudge <- struct{}{}:
 		case liveSnapshots <- slices.Clone(registry.backends):
 		}
 	}
