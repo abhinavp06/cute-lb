@@ -1,8 +1,10 @@
 package hot
 
 import (
+	"io"
 	"log"
 	"net"
+	"sync"
 	"time"
 )
 
@@ -16,25 +18,35 @@ func sessionHandler(c client, backendAddress string, retries chan<- client) {
 		return
 	}
 
-	go pipe(c.conn, backendConn)
-	go pipe(backendConn, c.conn)
+	var pipes sync.WaitGroup
+	pipes.Go(func() { pipe(c.conn, backendConn) })
+	pipes.Go(func() { pipe(backendConn, c.conn) })
+	pipes.Wait()
+
+	c.conn.Close()
+	backendConn.Close()
 }
 
 func pipe(src net.Conn, dst net.Conn) {
-	defer src.Close()
-	defer dst.Close()
-
 	buf := make([]byte, 4096)
 
 	for {
 		n, err := src.Read(buf)
+		if err == io.EOF {
+			dst.(*net.TCPConn).CloseWrite()
+			return
+		}
 		if err != nil {
 			log.Println("error while reading from source connection: ", err)
+			src.Close()
+			dst.Close()
 			return
 		}
 
 		if _, err := dst.Write(buf[:n]); err != nil {
 			log.Printf("write failure => %v", err)
+			src.Close()
+			dst.Close()
 			return
 		}
 	}
