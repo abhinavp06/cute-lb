@@ -53,20 +53,31 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 	retries := make(chan client)
 	go acceptClients(portListener, clients)
 
+	ticker := time.NewTicker(100 * time.Millisecond)
+
 	for {
+		var tick <-chan time.Time
+		if len(queue) > 0 {
+			tick = ticker.C
+		}
+
 		select {
 		case c := <-clients:
 			assign(c, retries)
 		case c := <-retries:
 			if c.failures > 1 {
-				log.Println("retry failed too.. closing client connection") // TODO: holding queue
-				c.conn.Close()
+				hold(c)
 				continue
 			}
 
 			assign(c, retries)
 		case a := <-advice:
 			apply(a)
+			if a.Action == backend.Add {
+				release(retries)
+			}
+		case <-tick:
+			dropExpired()
 		case liveSnapshots <- slices.Clone(registry.backends):
 		}
 	}
@@ -75,8 +86,7 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 func assign(c client, retries chan<- client) {
 	backendAddress := acquire()
 	if backendAddress == "" {
-		log.Println("No available backend.. closing client connection")
-		c.conn.Close()
+		hold(c)
 		return
 	}
 
