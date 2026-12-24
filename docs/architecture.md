@@ -69,6 +69,7 @@ flowchart LR
 
 ## Read next
 
+- [Interactive version](index.html): open it in a browser to see all of this move.
 - [Socket lifecycle](socket-lifecycle.md): what happens to a connection from accept to close.
 - [Membership control](membership-control.md): how backends join and leave.
 - [Admission control](admission-control.md): what happens when a backend can't be reached.
