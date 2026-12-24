@@ -73,4 +73,5 @@ flowchart LR
 - [Socket lifecycle](socket-lifecycle.md): what happens to a connection from accept to close.
 - [Membership control](membership-control.md): how backends join and leave.
 - [Admission control](admission-control.md): what happens when a backend can't be reached.
+- [Flow control](flow-control.md): how a session flows, and how it ends.
 - [Goroutines and channels](goroutines-and-channels.md): what runs at the same time, and why.

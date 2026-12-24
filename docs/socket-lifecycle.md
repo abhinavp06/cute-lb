@@ -26,14 +26,17 @@ stateDiagram-v2
     Accepted --> Closed: queue full
     Dialing --> Closed: queue full
     Dialing --> Piping: dial works
-    Piping --> Closed: either side ends
+    Piping --> HalfClosed: one side is done sending
+    HalfClosed --> Closed: the other side is done too
+    Piping --> Closed: error, or idle for 5 minutes
+    HalfClosed --> Closed: error, or idle for 5 minutes
     Closed --> [*]
 ```
 
 - The client is already connected once the kernel finishes the handshake, before cute-lb sees it.
 - The same client socket is kept through every retry and the queue.
 - Bytes sent while waiting stay in the kernel's buffer and are forwarded once piping starts.
-- The 5s limit ends when piping starts, a session can last as long as it likes.
+- The 5s limit ends when piping starts, a session lasts as long as bytes keep moving.
 - A client that leaves while waiting isn't noticed until piping starts or its 5s are up.
 
 ## Backend socket
@@ -44,7 +47,7 @@ stateDiagram-v2
     Dialing --> Failed: refused or too slow
     Dialing --> Piping: connected
     Failed --> [*]: client goes back to HOT
-    Piping --> Closed: either side ends
+    Piping --> Closed: both sides are done, an error, or idle for 5 minutes
     Closed --> [*]
 ```
 
@@ -64,15 +67,17 @@ sequenceDiagram
     P1->>B: write
     B->>P2: read up to 4096 bytes
     P2->>C: write
-    B--xP2: backend closes
-    P2->>C: close
-    P2->>B: close
-    Note over P1: its next read or write fails, so it ends too
+    C->>P1: EOF, done sending
+    P1->>B: CloseWrite
+    B->>P2: last bytes, then EOF
+    P2->>C: last bytes, then CloseWrite
+    Note over P1,P2: both pipes are done, sessionHandler closes both sockets
 ```
 
 - One goroutine per direction, so a slow reply never blocks a request.
-- Each pipe closes both sockets when it ends, and that is what stops the other one.
-- Both sockets are closed twice, the second close does nothing.
+- When one side is done sending, only its lane closes, see [flow control](flow-control.md).
+- On an error, the pipe closes both sockets, and that is what stops the other one.
+- `sessionHandler` closes both sockets once both pipes are done, closing twice does no harm.
 - After the first forwarded byte there are no retries, because the backend may have acted on it.
 
 ## Health check sockets
@@ -82,6 +87,5 @@ sequenceDiagram
 
 ## Known gaps
 
-- When one side finishes sending, both directions close, so a reply still on its way is lost.
-- There is no idle timeout, a silent session stays open.
+- When a session is cut short, the other side sees a normal end instead of an error.
 - There is no clean shutdown, stopping cute-lb cuts every session.

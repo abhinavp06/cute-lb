@@ -202,12 +202,25 @@ flowchart TB
 
 HOT owns the queue and the 5s limit, CHILL owns the knocking. New clients take the normal path and don't line up behind the queue, so a few dead backends can't stall everyone else.
 
+### Flow control
+
+A session is two one-way lanes, with one pipe for each. TCP already slows down a fast sender when the other side can't keep up, so flow control is about how a session ends:
+
+| What happens | What cute-lb does |
+|---|---|
+| One side is slower | stops reading from the faster side until the slower one catches up |
+| One side is done sending | passes that on and keeps the other lane open, so a reply on its way still arrives |
+| Both sides are done | closes the session |
+| No bytes move for 5 minutes | closes the session |
+| A connection breaks | closes both sides |
+
 ## Configuration
 
 | Variable | Values | Description |
 |---|---|---|
 | `CUTE_LB_PORT` | e.g. `8080` | Port the load balancer listens on |
 | `CUTE_LB_ROUTING_ALGORITHM` | `RANDOM`, `ROUND_ROBIN` | Routing strategy (required) |
+| `CUTE_LB_IDLE_TIMEOUT_MS` | e.g. `300000` | Close a session when no bytes move for this many milliseconds. 5 minutes if not set |
 
 Variables can be set in `.env` (optional) or the environment. Backends go in `backends.yaml`:
 
@@ -254,18 +267,20 @@ The folder must contain a `backends.yaml`. Edits to it are picked up by the runn
 - **HOT owns the list, CHILL works from a copy**: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
 - **HOT only listens to CHILL**: a backend that dies between rounds keeps getting clients until the next round (up to 30s, or sooner once a client ends up in the queue), in exchange for one simple source of advice.
 - **Picking a backend is blind**: cute-lb has no max connections per backend and looks at no backend metrics. A swamped backend that still accepts connections keeps getting clients, in exchange for simple routing.
+- **One idle limit for every session**: quiet but healthy sessions are closed too, in exchange for never keeping dead ones around. A client that reads slower than about 5 KB/s can also be cut off, because the kernel's buffer hides its progress.
 
 ## Roadmap
 
 - [x] Routing strategies: random, round robin
 - [x] Membership control: register healthy backends at boot, add and remove them while running
 - [x] Admission control: pick again when a dial fails, then hold the client for a short while
-- [ ] Flow control: read vs write speed differences
+- [x] Flow control: keep a reply on its way, and close sessions where nothing moves
 
 Hardening:
 
 - [ ] Only remove a backend after a few failed pings
 - [ ] Handle a backend whose health check passes but whose traffic port is dead
+- [ ] Make a session that was cut short look like an error, not a normal end
 - [ ] Ping in parallel
 - [ ] Clean shutdown
 - [ ] Keep a panic in CHILL from taking HOT down
