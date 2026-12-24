@@ -1,6 +1,7 @@
 package hot
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -65,7 +66,9 @@ func pipe(src net.Conn, dst net.Conn, idle *time.Timer) {
 			return
 		}
 		if err != nil {
-			log.Println("error while reading from source connection: ", err)
+			if !errors.Is(err, net.ErrClosed) {
+				log.Println("error while reading from source connection: ", err)
+			}
 			src.Close()
 			dst.Close()
 			return
@@ -74,7 +77,9 @@ func pipe(src net.Conn, dst net.Conn, idle *time.Timer) {
 		idle.Reset(idleTimeout)
 
 		if _, err := dst.Write(buf[:n]); err != nil {
-			log.Printf("write failure => %v", err)
+			if !errors.Is(err, net.ErrClosed) {
+				log.Printf("write failure => %v", err)
+			}
 			src.Close()
 			dst.Close()
 			return
