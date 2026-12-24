@@ -31,6 +31,10 @@ func main() {
 
 	routing.SetStrategy()
 
+	if err := hot.SetIdleTimeout(); err != nil {
+		log.Fatal(err)
+	}
+
 	if err := hot.RegisterBackends(backendsFile); err != nil {
 		log.Fatal(err)
 	}
