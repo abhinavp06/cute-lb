@@ -3,9 +3,15 @@ services:
   - name: backend_1
     port: 8081
     host: "127.0.0.1"
+    healthPort: 9091
+    healthRoute: "/healthb1"
   - name: backend_2
     port: 8082
     host: "127.0.0.1"
+    healthPort: 9092
+    healthRoute: "/healthb2"
   - name: backend_3
     port: 8083
     host: "127.0.0.1"
+    healthPort: 9093
+    healthRoute: "/healthb3"

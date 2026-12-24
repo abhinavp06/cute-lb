@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cute-lb live</title>
+<style>
+:root { color-scheme: dark; --neon: #39ff14; --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: #000; color: #fff; font: 16px/1.5 system-ui, "Segoe UI", sans-serif; overflow-x: clip; }
+h1, h2, h3 { color: var(--neon); font-family: var(--mono); line-height: 1.15; margin: 0; text-wrap: balance; }
+h1 { font-size: clamp(30px, 5vw, 48px); animation: breathe 4s ease-in-out infinite; }
+h2 { font-size: clamp(22px, 3vw, 30px); margin-bottom: 6px; }
+h3 { font-size: 16px; margin-bottom: 10px; }
+p { margin: 0; max-width: 70ch; }
+a { color: #fff; text-underline-offset: 3px; }
+a:hover { text-decoration-color: var(--neon); }
+code, pre { font-family: var(--mono); font-size: 14px; }
+@keyframes breathe { 50% { text-shadow: 0 0 26px var(--neon); } }
+
+header, section, footer { max-width: 1400px; margin: 0 auto; padding: 24px max(16px, 2.5vw); }
+section { padding-block: 32px; }
+header { padding-top: 32px; padding-bottom: 8px; }
+
+button, select { font: inherit; font-size: 15px; color: #fff; background: #000; border: 1px solid #fff; border-radius: 6px; min-height: 42px; padding: 6px 14px; cursor: pointer; transition: box-shadow .15s, transform .1s, border-color .15s; }
+button:hover, select:hover { border-color: var(--neon); box-shadow: 0 0 12px rgba(57, 255, 20, .55); }
+button:active { transform: scale(.95); }
+button[aria-pressed=true] { border-color: var(--neon); box-shadow: inset 0 0 0 1px var(--neon), 0 0 12px rgba(57, 255, 20, .45); }
+:focus-visible { outline: 2px solid var(--neon); outline-offset: 3px; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+label { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; cursor: pointer; }
+input[type=range], input[type=checkbox] { accent-color: var(--neon); }
+input[type=checkbox] { width: 18px; height: 18px; }
+
+.stage { position: relative; margin: 14px 0; overflow: hidden; }
+canvas { display: block; width: 100%; touch-action: manipulation; }
+#tip { position: absolute; max-width: 260px; padding: 8px 12px; font-size: 14px; background: #000; border: 1px solid var(--neon); border-radius: 6px; pointer-events: none; opacity: 0; transition: opacity .15s; }
+#watch { min-height: 48px; margin-top: 12px; }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px 24px; margin-top: 16px; }
+.stats b { display: block; font: 700 30px/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+
+.backends { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 20px; margin-top: 16px; }
+.backends select { width: 100%; }
+.backends strong { font-family: var(--mono); }
+
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+@media (max-width: 860px) { .two { grid-template-columns: minmax(0, 1fr); } }
+
+.cases { list-style: none; margin: 0; padding: 0; }
+.cases li { padding: 7px 10px; border-left: 3px solid rgba(255, 255, 255, .25); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; transition: opacity .3s; }
+.cases code { overflow-wrap: anywhere; }
+.cases small { grid-column: 1; font-size: 14px; }
+.cases span { font: 14px var(--mono); font-variant-numeric: tabular-nums; }
+.cases li.nil { opacity: .4; border-left-style: dashed; }
+.cases li.fire { animation: fire .6s ease-out; }
+@keyframes fire { 0% { border-left-color: var(--neon); background: rgba(57, 255, 20, .45); } }
+
+.steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; padding: 0; list-style: none; font: 14px var(--mono); }
+.steps li { padding: 6px 12px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 99px; transition: all .25s; }
+.steps li.was { border-color: #fff; }
+.steps li.on { border-color: var(--neon); box-shadow: 0 0 16px var(--neon); transform: scale(1.06); }
+pre { margin: 12px 0; padding: 14px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 6px; overflow-x: auto; tab-size: 4; min-height: 128px; }
+.log { list-style: none; margin: 0; padding: 0; font: 14px/1.6 var(--mono); height: 200px; overflow: hidden; }
+.log li { animation: slide .3s ease-out; overflow-wrap: anywhere; }
+@keyframes slide { from { opacity: 0; transform: translateX(-14px); } }
+
+.lab { position: relative; height: 190px; margin: 14px 0; }
+.g { position: absolute; top: 40px; width: 104px; height: 104px; border: 2px solid #fff; border-radius: 50%; display: grid; place-items: center; text-align: center; font: 14px/1.3 var(--mono); transition: box-shadow .2s, border-color .2s; }
+.g.block { animation: block 1s ease-in-out infinite; border-style: dashed; }
+.g.ok { border-color: var(--neon); box-shadow: 0 0 26px var(--neon); }
+@keyframes block { 50% { opacity: .45; } }
+#gs { left: 0; } #gr { right: 0; }
+#wire { position: absolute; left: 112px; right: 112px; top: 91px; border-top: 2px solid #fff; }
+#wire.nil { border-top-style: dotted; opacity: .4; }
+#wire.closed { border-top-color: var(--neon); }
+#ball { position: absolute; top: 80px; left: 92px; width: 24px; height: 24px; border-radius: 50%; background: var(--neon); box-shadow: 0 0 20px var(--neon); opacity: 0; }
+#say { min-height: 72px; }
+@media (prefers-reduced-motion: reduce) { h1, .g.block, .log li, .cases li.fire { animation: none; } }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>cute-lb live</h1>
+  <p>A working model of cute-lb. Add clients, break backends, and watch the goroutines and channels react.</p>
+</header>
+
+<section aria-labelledby="h-sim">
+  <h2 id="h-sim">The load balancer</h2>
+  <div class="row" id="scenarios" role="group" aria-label="Scenarios"></div>
+  <p id="watch" aria-live="polite"></p>
+
+  <div class="stage">
+    <canvas id="world" role="img" aria-label="Animated view of clients moving through acceptClients, HOT, the holding queue and the backends, while CHILL pings the backends"></canvas>
+    <div id="tip"></div>
+  </div>
+
+  <div class="row">
+    <button id="add1">Add client</button>
+    <button id="add10">Add 10</button>
+    <button id="add100">Add 100</button>
+    <button id="auto" aria-pressed="true">Steady traffic</button>
+    <button id="skip">Skip to next round</button>
+    <button id="pause" aria-pressed="false">Pause</button>
+    <label>Speed <input type="range" id="speed" min="0.1" max="3" step="0.1" value="1"><span id="speedv">1x</span></label>
+    <label>Routing <select id="algo"><option>ROUND_ROBIN</option><option>RANDOM</option></select></label>
+    <label>Queue size <select id="qmax"><option value="1024">1,024 (real)</option><option value="12">12 (easy to fill)</option></select></label>
+    <label><input type="checkbox" id="broken"> Broken backends.yaml</label>
+  </div>
+
+  <div class="stats" id="stats"></div>
+  <div class="backends" id="backends"></div>
+</section>
+
+<section aria-labelledby="h-go">
+  <h2 id="h-go">Goroutines, as they live and die</h2>
+  <p>Each line is one goroutine. It starts at a dot, ends at a bar, and turns dashed while it waits.</p>
+  <div class="stage"><canvas id="lanes" role="img" aria-label="Timeline of running goroutines and what each one is waiting for"></canvas></div>
+</section>
+
+<section class="two">
+  <div>
+    <h2>One client's life</h2>
+    <p id="who">Click a client above to follow it.</p>
+    <ul class="steps" id="steps"></ul>
+    <pre><code id="snippet"></code></pre>
+    <ul class="log" id="journey"></ul>
+  </div>
+  <div>
+    <h2>HOT's select</h2>
+    <p>One case runs at a time. Faded cases are nil channels, so they can't fire.</p>
+    <ul class="cases" id="cases" style="margin-top:14px"></ul>
+    <h3 style="margin-top:24px">What just happened</h3>
+    <ul class="log" id="log"></ul>
+  </div>
+</section>
+
+<section aria-labelledby="h-lab">
+  <h2 id="h-lab">Channel lab</h2>
+  <p>A channel is a hand-to-hand pass. Try sending without receiving, then switch the kind of channel.</p>
+  <div class="row" style="margin-top:14px" role="group" aria-label="Kind of channel">
+    <button data-kind="open" aria-pressed="true">Unbuffered</button>
+    <button data-kind="nil" aria-pressed="false">Nil</button>
+    <button data-kind="closed" aria-pressed="false">Closed</button>
+  </div>
+  <div class="lab">
+    <div id="wire"></div>
+    <div class="g" id="gs">sender</div>
+    <div class="g" id="gr">receiver</div>
+    <div id="ball"></div>
+  </div>
+  <p id="say" aria-live="polite"></p>
+  <div class="row">
+    <button id="send">Send: ch &lt;- x</button>
+    <button id="recv">Receive: &lt;-ch</button>
+    <button id="labreset">Start over</button>
+  </div>
+</section>
+
+<footer>
+  <h3>Good to know</h3>
+  <p>Hops between boxes are slowed down so you can see them, so fewer CHILL rounds fit into 5s than in the real program. For the same reason, a client's 5s only start running down once it gets stuck: a failed dial, a silent backend or the queue. The idle timer is 5s here, and 5 minutes in the real program.</p>
+  <p style="margin-top:12px">Read more: <a href="architecture.md">architecture</a>, <a href="socket-lifecycle.md">socket lifecycle</a>, <a href="membership-control.md">membership control</a>, <a href="admission-control.md">admission control</a>, <a href="flow-control.md">flow control</a>, <a href="goroutines-and-channels.md">goroutines and channels</a>.</p>
+</footer>
+
+<script>
+{
+// ---------------------------------------------------------------------------
+// Keep this part in step with the Go code
+// ---------------------------------------------------------------------------
+const CFG = {
+  connectWithin: 5,  // hot.go
+  dialTimeout: 1,    // session.go
+  tick: 0.1,         // hot.go
+  interval: 30,      // chill.go
+  minGap: 0.2,       // chill.go
+  pingTimeout: 0.5,  // health.go
+  idle: 5,           // session.go, really 5 minutes, shortened so you can see it
+  hop: 0.22,         // only for the animation
+};
+
+const CASES = [
+  ['clients',   'case c := <-clients:',      'a new client'],
+  ['retries',   'case c := <-retries:',      'a client whose dial failed'],
+  ['advice',    'case a := <-advice:',       'CHILL says add or remove'],
+  ['roundDone', 'case <-roundDone:',         'let the queue try again'],
+  ['tick',      'case <-tick:',              'close clients whose 5s are up'],
+  ['nudge',     'case nudge <- struct{}{}:', 'tell CHILL someone is waiting'],
+  ['snap',      'case liveSnapshots <- slices.Clone(registry.backends):', 'give CHILL a copy of the live list'],
+];
+
+const STAGES = {
+  accepted: ['Accepted', 'clients <- client{\n\tconn:     clientConnection,\n\tdeadline: time.Now().Add(connectWithin),\n}'],
+  dialing:  ['Dialing', 'dialer := net.Dialer{\n\tTimeout:  1 * time.Second,\n\tDeadline: c.deadline,\n}\nbackendConn, err := dialer.Dial("tcp", backendAddress)'],
+  retry:    ['Back to HOT', 'c.failures++\nretries <- c'],
+  queued:   ['In the queue', 'queue = append(queue, c)'],
+  piping:   ['Piping', 'pipes.Go(func() { pipe(c.conn, backendConn, idle) })\npipes.Go(func() { pipe(backendConn, c.conn, idle) })\npipes.Wait()'],
+  half:     ['Done sending', 'if err == io.EOF {\n\tdst.(*net.TCPConn).CloseWrite()\n\treturn\n}'],
+  closed:   ['Closed', 'c.conn.Close()\nbackendConn.Close()'],
+};
+
+const MODES = {
+  up:     'Healthy',
+  refuse: 'Down, refuses at once',
+  hang:   'Silent, never answers',
+  zombie: 'Health ok, traffic dead',
+};
+
+const SCENARIOS = [
+  ['All healthy', 'Clients go to HOT, then to a backend. Each one gets a session goroutine, which starts two pipes. A client that is done sending still gets its reply.', () => {}],
+  ['One dies', 'b2 dies. A dial to it fails, and the client goes back to HOT for a second pick.', () => { at(0.5, () => mode(1, 'refuse')); at(0.8, () => add(10)); }],
+  ['Fleet restart', 'Every backend goes down, then comes back. Clients wait in the queue, then all get in.', () => { auto(false); at(0.4, () => all('refuse')); at(0.6, () => add(14)); at(3.2, () => all('up')); }],
+  ['Never back', 'Nothing comes back. Watch the rings run down: every client is closed when its 5s are up.', () => { auto(false); all('refuse'); at(0.3, () => add(10)); }],
+  ['Silent backend', 'b1 never answers. A dial to it hangs for 1s, then the client gets a second pick. CHILL removes b1 in its next round.', () => { mode(0, 'hang'); at(0.3, () => add(6)); at(3.5, skip); }],
+  ['Queue full', 'The queue only has 12 places here. Everyone after that is closed right away.', () => { auto(false); setQ(12); all('refuse'); at(0.3, () => add(30)); }],
+  ['File edited', 'b5 is added to backends.yaml and b1 is taken out. CHILL notices in its next round.', () => { at(1, () => { inFile(4, true); inFile(0, false); }); at(1.5, skip); }],
+  ['Goes silent', 'Every backend goes silent mid-session. No bytes move, so the idle timer closes each session: after 5s here, 5 minutes in real life.', () => { auto(false); at(0.3, () => add(10)); at(2.4, () => all('hang')); }],
+  ['Broken file', 'CHILL skips the round and the live list stays as it is, even though b1 is down.', () => { setBroken(true); mode(0, 'refuse'); at(0.5, () => add(8)); at(1, skip); }],
+  ['Lying health check', 'Health checks pass but traffic is dead. Clients keep trying until their 5s are up.', () => { auto(false); all('zombie'); at(0.3, () => add(6)); }],
+  ['What if: deadlock', 'Not the real code. HOT releases the queue by sending on retries, which only HOT receives from. Everything freezes.', () => { auto(false); S.bug = true; all('refuse'); at(0.3, () => add(6)); at(2.8, () => all('up')); at(5, () => add(8)); }],
+];
+
+// ---------------------------------------------------------------------------
+// A tiny scheduler: goroutines are generators that yield while they wait
+// ---------------------------------------------------------------------------
+const $ = id => document.getElementById(id);
+const NEON = '#39ff14', WHITE = '#fff';
+let S;
+let lastId = 0;
+
+function fresh() {
+  S = {
+    now: 0, gs: [], clients: [], backlog: [], queue: [], live: [], lastUsed: -1,
+    ch: { clients: [], retries: [], advice: [], roundDone: [] },
+    want: null, nudged: false, snap: null, nextRound: CFG.interval, tickAt: 0,
+    tokens: [], rings: [], timers: [], fired: {}, served: 0, closed: 0, peak: 0,
+    frozen: false, bug: false, broken: false, follow: null, pinned: false, gid: 0,
+    qmax: 1024, nextAuto: 0.2, chillSay: '', log: [],
+    backends: [1, 2, 3, 4, 5].map(n => ({ name: 'b' + n, mode: 'up', inFile: n < 5, epoch: 0, sessions: [], pinged: -9 })),
+  };
+  S.live = S.backends.filter(b => b.inFile);
+}
+
+function go(name, gen, client) {
+  const used = new Set(S.gs.filter(g => g.died === null).map(g => g.lane));
+  let lane = 0;
+  while (used.has(lane)) lane++;
+  const g = { id: ++S.gid, name, client, lane, born: S.now, died: null, label: 'starting', wake: 0, until: null };
+  g.it = gen(g);
+  S.gs.push(g);
+  return g;
+}
+
+function stepAll() {
+  for (const g of [...S.gs]) {
+    if (g.died !== null || g.wake > S.now || (g.until && !g.until())) continue;
+    const r = g.it.next();
+    if (r.done) { g.died = S.now; continue; }
+    g.wake = S.now + (r.value.sleep || 0);
+    g.until = r.value.until || null;
+    g.label = r.value.label;
+  }
+}
+
+function* send(ch, value, label) {
+  const m = { value, taken: false };
+  S.ch[ch].push(m);
+  yield { until: () => m.taken, label };
+}
+function take(ch) { const m = S.ch[ch].shift(); m.taken = true; return m.value; }
+
+// ---------------------------------------------------------------------------
+// The goroutines
+// ---------------------------------------------------------------------------
+function* acceptClients() {
+  while (true) {
+    yield { until: () => S.backlog.length && !S.backlog[0].path.length, label: 'waiting in Accept()' };
+    const c = S.backlog.shift();
+    c.left = CFG.connectWithin;
+    stage(c, 'accepted', 'accepted, 5s starts');
+    travel(c, 'accept', 'hot');
+    yield* send('clients', c, 'clients <- c');
+  }
+}
+
+function ready() {
+  const r = Object.keys(S.ch).filter(k => S.ch[k].length);
+  if (S.queue.length && S.now >= S.tickAt) r.push('tick');
+  if (S.queue.length && S.want === 'waiting') r.push('nudge');
+  if (S.want === 'snap') r.push('snap');
+  return r;
+}
+
+function* hot() {
+  while (true) {
+    yield { until: () => ready().length, label: 'waiting in select' };
+    const r = ready(), k = r[Math.floor(Math.random() * r.length)];
+    S.fired[k] = (S.fired[k] || 0) + 1;
+    fireCase(k);
+
+    if (k === 'clients') assign(take(k));
+    if (k === 'retries') { const c = take(k); c.failures > 1 ? hold(c) : assign(c); }
+    if (k === 'advice') apply(take(k));
+    if (k === 'roundDone') {
+      take(k);
+      if (S.live.length && S.queue.length) {
+        if (S.bug) {
+          S.frozen = true;
+          say('HOT is stuck: it sends on retries, and only HOT receives from it');
+          yield { until: () => false, label: 'stuck forever: retries <- c' };
+        }
+        release();
+      }
+    }
+    if (k === 'tick') { S.tickAt = S.now + CFG.tick; dropExpired(); }
+    if (k === 'nudge') { S.want = null; S.nudged = true; token('hot', 'chill', 'waiting'); }
+    if (k === 'snap') { S.want = null; S.snap = [...S.live]; token('hot', 'chill', 'liveSnapshots'); }
+  }
+}
+
+function assign(c) {
+  if (!S.live.length) return hold(c);
+  const n = S.live.length;
+  S.lastUsed = $('algo').value === 'RANDOM' ? Math.floor(Math.random() * n) : (S.lastUsed + 1) % n;
+  const b = S.live[S.lastUsed];
+  ring('hot');
+  go('sessionHandler', () => session(c, b), c);
+}
+
+function hold(c) {
+  if (S.queue.length >= S.qmax) return close(c, 'queue is full, closed');
+  S.queue.push(c);
+  c.clock = true;
+  c.home = () => queueSlot(c.slot);
+  stage(c, 'queued', 'joined the queue');
+}
+
+function release() {
+  const waiting = S.queue;
+  S.queue = [];
+  say(`HOT lets ${waiting.length} waiting client${waiting.length > 1 ? 's' : ''} try again`);
+  for (const c of waiting) { c.failures = 0; assign(c); }
+}
+
+function dropExpired() {
+  S.queue = S.queue.filter(c => {
+    if (c.left > 0) return true;
+    close(c, 'waited 5s, closed');
+    return false;
+  });
+}
+
+function apply({ action, b }) {
+  if (action === 'add' && !S.live.includes(b)) S.live.push(b);
+  if (action === 'remove') S.live = S.live.filter(x => x !== b);
+  say(`HOT: ${action === 'add' ? 'added' : 'removed'} ${b.name}`);
+}
+
+function* session(c, b) {
+  stage(c, 'dialing', `dialing ${b.name}`);
+  travel(c, 'hot', b);
+  yield { until: () => !c.path.length, label: `dialing ${b.name}` };
+
+  if (b.mode === 'hang' && c.left > 0) {
+    c.clock = true;
+    yield { sleep: Math.min(CFG.dialTimeout, c.left), label: `dialing ${b.name}, no answer` };
+  }
+  if (b.mode !== 'up' || c.left <= 0) {
+    c.failures++;
+    c.clock = true;
+    ring(b, true);
+    stage(c, 'retry', `dial to ${b.name} failed (${c.failures})`);
+    travel(c, 'hot');
+    yield { until: () => !c.path.length, label: 'going back to HOT' };
+    yield* send('retries', c, 'retries <- c');
+    return;
+  }
+
+  S.served++;
+  c.clock = false;
+  c.home = () => sessionSlot(b, c.slot);
+  b.sessions.push(c);
+  stage(c, 'piping', `connected to ${b.name}, 5s no longer count`);
+  const s = c.session = { c, b, epoch: b.epoch, end: S.now + 3 + Math.random() * 5, reply: 0, moved: S.now, out: true, in: true, why: '' };
+  go('pipe: client to backend', () => requestLane(s), c);
+  go('pipe: backend to client', () => replyLane(s), c);
+  yield { until: () => !s.out && !s.in, label: 'pipes.Wait()' };
+  b.sessions = b.sessions.filter(x => x !== c);
+  close(c, s.why || 'both sides are done, session closed', !s.why);
+}
+
+function* requestLane(s) {
+  yield { until: () => cut(s) || S.now >= s.end, label: 'waiting in Read()' };
+  s.out = false;
+  if (s.why) return;
+  s.reply = S.now + 0.8 + Math.random() * 0.8;
+  stage(s.c, 'half', 'done sending, the reply lane stays open');
+}
+
+function* replyLane(s) {
+  yield { until: () => cut(s) || (s.reply && S.now >= s.reply && s.b.mode === 'up'), label: 'waiting in Read()' };
+  s.in = false;
+}
+
+function cut(s) {
+  if (!s.why && s.b.epoch !== s.epoch) s.why = `${s.b.name} died, session closed`;
+  if (!s.why && S.now - s.moved >= CFG.idle) s.why = 'no bytes moved, closed by the idle timer';
+  return s.why;
+}
+
+function* chill() {
+  while (true) {
+    S.nextRound = S.now + CFG.interval;
+    S.want = 'waiting';
+    S.chillSay = '';
+    yield { until: () => S.nudged || S.now >= S.nextRound, label: 'waiting, 30s or nudge' };
+    say(S.nudged ? 'CHILL: someone is waiting, checking early' : 'CHILL: 30s are up, time for a round');
+    S.want = null; S.nudged = false; S.snap = null;
+
+    S.chillSay = 'reading file';
+    token('file', 'chill', '', 0.15);
+    yield { sleep: 0.15, label: 'reading backends.yaml' };
+
+    if (S.broken) {
+      say('CHILL: file is broken, skipping the round');
+    } else {
+      const healthy = [];
+      for (const b of S.backends.filter(b => b.inFile)) {
+        S.chillSay = 'pinging ' + b.name;
+        token('chill', b, '', 0.07);
+        yield { sleep: 0.07, label: 'pinging ' + b.name };
+        if (b.mode === 'hang') yield { sleep: CFG.pingTimeout, label: `pinging ${b.name}, no answer` };
+        b.pinged = S.now;
+        if (b.mode === 'up' || b.mode === 'zombie') healthy.push(b); else ring(b, true);
+      }
+      S.chillSay = 'comparing';
+      S.want = 'snap';
+      yield { until: () => S.snap, label: '<-liveSnapshots' };
+      const live = S.snap;
+      const todo = [
+        ...healthy.filter(b => !live.includes(b)).map(b => ({ action: 'add', b })),
+        ...live.filter(b => !healthy.includes(b)).map(b => ({ action: 'remove', b })),
+      ];
+      for (const a of todo) {
+        S.chillSay = `${a.action} ${a.b.name}`;
+        token('chill', 'hot', `${a.action} ${a.b.name}`, 0.12);
+        yield { sleep: 0.12, label: 'sending advice' };
+        yield* send('advice', a, 'advice <- a');
+      }
+    }
+    S.chillSay = 'round done';
+    token('chill', 'hot', 'roundDone', 0.15);
+    yield { sleep: 0.15, label: 'round done' };
+    yield* send('roundDone', null, 'roundDone <- struct{}{}');
+    yield { sleep: CFG.minGap, label: 'resting for 200ms' };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Clients and small effects
+// ---------------------------------------------------------------------------
+function add(n) {
+  for (let i = 0; i < n; i++) {
+    const p = P.enter();
+    const c = { id: ++lastId, x: p.x, y: p.y + (Math.random() - 0.5) * 50, path: [], failures: 0, left: CFG.connectWithin, clock: false, slot: 0, stage: null, been: {}, journey: [], gone: null, spin: Math.random() * 6 };
+    c.home = () => P.accept();
+    c.path.push({ to: () => P.accept(), t: -i * 0.02, fx: c.x, fy: c.y });
+    S.clients.push(c);
+    S.backlog.push(c);
+    if (!S.follow) S.follow = c;
+  }
+}
+function travel(c, ...spots) {
+  for (const s of spots) c.path.push({ to: () => spot(s), t: 0 });
+  c.home = () => spot(spots[spots.length - 1]);
+}
+function stage(c, name, text) {
+  c.stage = name;
+  c.been[name] = true;
+  c.journey.push(`${c.left.toFixed(1)}s left  ${text}`);
+  if (c === S.follow) c.dirty = true;
+}
+function close(c, why, happy) {
+  c.gone = S.now;
+  c.happy = happy;
+  c.clock = false;
+  S.closed++;
+  stage(c, 'closed', why);
+  if (!happy) say(`client ${c.id}: ${why}`);
+}
+function token(from, to, text, dur = CFG.hop) { S.tokens.push({ from, to, text, t: 0, dur }); }
+function ring(where, bad) { S.rings.push({ where, t: 0, bad }); }
+function say(text) {
+  S.log.push(text);
+  const li = document.createElement('li');
+  li.textContent = text;
+  $('log').prepend(li);
+  while ($('log').children.length > 8) $('log').lastChild.remove();
+}
+
+// ---------------------------------------------------------------------------
+// Controls the scenarios use too
+// ---------------------------------------------------------------------------
+const at = (t, fn) => S.timers.push({ t: S.now + t, fn });
+function mode(i, m) {
+  const b = S.backends[i];
+  if ((m === 'refuse' || m === 'zombie') && b.mode !== m) b.epoch++;
+  b.mode = m;
+  $('m' + i).value = m;
+}
+const all = m => S.backends.forEach((b, i) => mode(i, m));
+function inFile(i, on) { S.backends[i].inFile = on; $('f' + i).checked = on; }
+function skip() { S.nextRound = Math.min(S.nextRound, S.now); }
+function setQ(n) { S.qmax = n; $('qmax').value = n; }
+function setBroken(on) { S.broken = on; $('broken').checked = on; }
+let autoOn = true, paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function auto(on) { autoOn = on; $('auto').setAttribute('aria-pressed', on); }
+function pause(on) { paused = on; $('pause').setAttribute('aria-pressed', on); $('pause').textContent = on ? 'Play' : 'Pause'; }
+
+function run(i) {
+  fresh();
+  $('log').replaceChildren();
+  auto(true); setQ(1024); setBroken(false); all('up');
+  S.backends.forEach((b, j) => { b.epoch = 0; inFile(j, j < 5 - 1); });
+  say('cute-lb started');
+  go('HOT loop', hot);
+  go('acceptClients', acceptClients);
+  go('CHILL loop', chill);
+  SCENARIOS[i][2]();
+  $('watch').textContent = SCENARIOS[i][1];
+  [...$('scenarios').children].forEach((x, j) => x.setAttribute('aria-pressed', i === j));
+}
+
+// ---------------------------------------------------------------------------
+// Layout: wide screens go left to right, narrow ones top to bottom
+// ---------------------------------------------------------------------------
+const world = $('world'), w2 = world.getContext('2d');
+let W = 0, H = 0, narrow = false;
+const P = {
+  enter: () => narrow ? { x: W * 0.22, y: -30 } : { x: -30, y: H * 0.36 },
+  accept: () => narrow ? { x: W * 0.22, y: 74 } : { x: W * 0.13, y: H * 0.36 },
+  hot: () => narrow ? { x: W * 0.56, y: 176 } : { x: W * 0.38, y: H * 0.36 },
+  chill: () => narrow ? { x: W * 0.77, y: 366 } : { x: W * 0.62, y: H * 0.76 },
+  file: () => narrow ? { x: W * 0.77, y: 466 } : { x: W * 0.62, y: H * 0.95 },
+  queue: () => narrow ? { x: 14, y: 306, w: W * 0.46, h: 160 } : { x: W * 0.13, y: H * 0.69, w: W * 0.34, h: H * 0.25 },
+};
+function bpos(b) {
+  const i = S.backends.indexOf(b), n = S.backends.length;
+  return narrow ? { x: W * (i + 0.5) / n, y: H - 62 } : { x: W * 0.92, y: H * (i + 0.5) / n };
+}
+const spot = s => typeof s === 'string' ? P[s]() : bpos(s);
+function queueSlot(i) {
+  const q = P.queue(), n = Math.max(S.queue.length, 24);
+  const size = Math.min(30, Math.sqrt((q.w - 20) * (q.h - 40) / n)), cols = Math.max(1, Math.floor((q.w - 20) / size));
+  return { x: q.x + 10 + (i % cols + 0.5) * size, y: q.y + 34 + (Math.floor(i / cols) + 0.5) * size, size };
+}
+function sessionSlot(b, i) {
+  const p = bpos(b);
+  return narrow
+    ? { x: p.x + (i % 3 - 1) * 19, y: p.y - 48 - Math.floor(i / 3) * 19 }
+    : { x: p.x - 58 - Math.floor(i / 3) * 21, y: p.y + (i % 3 - 1) * 21 };
+}
+
+// ---------------------------------------------------------------------------
+// Simulation step
+// ---------------------------------------------------------------------------
+function update(dt) {
+  S.now += dt;
+  for (const t of S.timers.filter(t => t.t <= S.now)) t.fn();
+  S.timers = S.timers.filter(t => t.t > S.now);
+  if (autoOn && S.now >= S.nextAuto) { add(1); S.nextAuto = S.now + 0.7 + Math.random() * 0.8; }
+
+  stepAll();
+  S.queue.forEach((c, i) => c.slot = i);
+  for (const b of S.backends) b.sessions.forEach((c, i) => { c.slot = i; if (b.mode === 'up') c.session.moved = S.now; });
+
+  for (const c of S.clients) {
+    if (c.clock) c.left = Math.max(0, c.left - dt);
+    if (c.path.length) {
+      const s = c.path[0];
+      if (s.fx === undefined) { s.fx = c.x; s.fy = c.y; }
+      s.t += dt / CFG.hop;
+      const k = Math.min(1, Math.max(0, s.t)), e = k * k * (3 - 2 * k), to = s.to();
+      c.x = s.fx + (to.x - s.fx) * e;
+      c.y = s.fy + (to.y - s.fy) * e;
+      if (s.t >= 1) c.path.shift();
+    } else if (c.gone === null) {
+      const h = c.home(), k = Math.min(1, dt * 12);
+      c.x += (h.x - c.x) * k;
+      c.y += (h.y - c.y) * k;
+    }
+  }
+  S.clients = S.clients.filter(c => c.gone === null || S.now - c.gone < 0.7);
+  for (const t of S.tokens) t.t += dt / t.dur;
+  S.tokens = S.tokens.filter(t => t.t < 1);
+  for (const r of S.rings) r.t += dt * 1.8;
+  S.rings = S.rings.filter(r => r.t < 1);
+  S.gs = S.gs.filter(g => g.died === null || S.now - g.died < 10);
+  S.peak = Math.max(S.peak, S.gs.filter(g => g.died === null).length);
+
+  if ((!S.follow || (S.follow.gone !== null && S.now - S.follow.gone > 2)) && S.clients.length) {
+    const next = S.clients.filter(c => c.gone === null).pop();
+    if (next) { S.follow = next; S.pinned = false; next.dirty = true; }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------
+function fit(cv, h) {
+  const r = Math.min(2, devicePixelRatio || 1), w = cv.clientWidth;
+  cv.style.height = h + 'px';
+  if (cv.width !== Math.round(w * r) || cv.height !== Math.round(h * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+  const x = cv.getContext('2d');
+  x.setTransform(r, 0, 0, r, 0, 0);
+  x.clearRect(0, 0, w, h);
+  return w;
+}
+const FONT = 'ui-monospace, "Cascadia Code", Menlo, Consolas, monospace';
+function text(x, s, px, py, size = 14, color = WHITE, align = 'center', bold = false) {
+  x.font = `${bold ? '700 ' : ''}${size}px ${FONT}`;
+  x.fillStyle = color; x.textAlign = align; x.textBaseline = 'middle';
+  x.fillText(s, px, py);
+}
+function line(x, a, b, alpha, dash, off = 0, color = WHITE) {
+  x.save();
+  x.globalAlpha = alpha; x.strokeStyle = color; x.lineWidth = 1.5; x.setLineDash(dash || []); x.lineDashOffset = off;
+  x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
+  x.restore();
+}
+function circle(x, p, r, color, fill, width = 2) {
+  x.beginPath(); x.arc(p.x, p.y, r, 0, 7);
+  if (fill) { x.fillStyle = fill; x.fill(); }
+  if (color) { x.strokeStyle = color; x.lineWidth = width; x.stroke(); }
+}
+let clock = 0;
+
+function drawWorld() {
+  narrow = world.clientWidth < 720;
+  H = narrow ? 700 : 600;
+  W = fit(world, H);
+  const x = w2, hp = P.hot(), cp = P.chill(), ap = P.accept(), fp = P.file(), q = P.queue();
+  const flow = S.frozen ? 0 : -clock * 30;
+
+  line(x, P.enter(), ap, 0.35, [4, 8], flow);
+  line(x, ap, hp, 0.6, [10, 7], flow);
+  line(x, hp, cp, 0.6, [10, 7], flow);
+  line(x, fp, cp, 0.35, [2, 6], flow);
+  for (const b of S.backends) {
+    const p = bpos(b);
+    if (S.live.includes(b)) line(x, hp, p, 0.45, [10, 7], flow, NEON);
+    if (b.inFile) line(x, cp, p, 0.16, [2, 7], flow);
+  }
+
+  // queue
+  x.save();
+  x.strokeStyle = WHITE; x.globalAlpha = S.queue.length ? 1 : 0.4; x.setLineDash([6, 6]); x.lineDashOffset = S.queue.length ? flow : 0; x.lineWidth = 1.5;
+  x.strokeRect(q.x, q.y, q.w, q.h);
+  x.restore();
+  text(x, 'Holding queue', q.x + 10, q.y + 18, 14, NEON, 'left', true);
+  text(x, `${S.queue.length}/${S.qmax}`, q.x + q.w - 10, q.y + 18, 14, WHITE, 'right');
+
+  // rings
+  for (const r of S.rings) {
+    x.globalAlpha = 1 - r.t;
+    if (r.bad) x.setLineDash([4, 5]);
+    circle(x, spot(r.where), 30 + r.t * 46, r.bad ? WHITE : NEON);
+    x.setLineDash([]); x.globalAlpha = 1;
+  }
+
+  // acceptClients
+  circle(x, ap, 26, WHITE, '#000');
+  text(x, 'acceptClients', ap.x, ap.y - 42, 14, NEON, 'center', true);
+  if (S.backlog.length) text(x, `backlog ${S.backlog.length}`, ap.x, ap.y + 44, 13);
+
+  // HOT
+  x.save();
+  x.translate(hp.x, hp.y);
+  x.shadowColor = NEON; x.shadowBlur = S.frozen ? 0 : 22 + Math.sin(clock * 3) * 8;
+  x.rotate(S.frozen ? 0 : clock * 0.5);
+  x.beginPath();
+  for (let i = 0; i < 6; i++) x.lineTo(Math.cos(i * Math.PI / 3) * 48, Math.sin(i * Math.PI / 3) * 48);
+  x.closePath();
+  x.fillStyle = '#000'; x.fill();
+  x.strokeStyle = S.frozen ? WHITE : NEON; x.lineWidth = 3; if (S.frozen) x.setLineDash([5, 6]); x.stroke();
+  x.restore();
+  text(x, 'HOT', hp.x, hp.y - 7, 20, NEON, 'center', true);
+  text(x, S.frozen ? 'frozen' : 'select', hp.x, hp.y + 14, 13);
+
+  // CHILL with its countdown
+  const wait = S.want === 'waiting' ? Math.max(0, S.nextRound - S.now) : 0;
+  circle(x, cp, 40, 'rgba(255,255,255,.3)', '#000', 3);
+  x.beginPath(); x.strokeStyle = NEON; x.lineWidth = 3;
+  if (wait) x.arc(cp.x, cp.y, 40, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - wait / CFG.interval));
+  else x.arc(cp.x, cp.y, 40, clock * 6, clock * 6 + 4);
+  x.stroke();
+  text(x, 'CHILL', cp.x, cp.y - 7, 18, NEON, 'center', true);
+  text(x, wait ? Math.ceil(wait) + 's' : 'round', cp.x, cp.y + 13, 13);
+  if (S.chillSay) text(x, S.chillSay, cp.x, cp.y - 56, 13);
+
+  // backends.yaml
+  x.save(); x.strokeStyle = WHITE; x.fillStyle = '#000'; if (S.broken) x.setLineDash([4, 4]);
+  x.beginPath(); x.roundRect(fp.x - 66, fp.y - 14, 132, 28, 5); x.fill(); x.stroke(); x.restore();
+  text(x, S.broken ? 'broken file' : 'backends.yaml', fp.x, fp.y, 13);
+
+  // backends
+  for (const b of S.backends) {
+    const p = bpos(b), live = S.live.includes(b), r = narrow ? 23 : 28;
+    x.globalAlpha = b.inFile || live || b.sessions.length ? 1 : 0.35;
+    if (b.mode === 'up') { x.shadowColor = NEON; x.shadowBlur = live ? 16 : 0; }
+    if (b.mode !== 'up') x.setLineDash(b.mode === 'refuse' ? [3, 6] : b.mode === 'hang' ? [1, 5] : [12, 5]);
+    circle(x, p, r, live ? NEON : WHITE, '#000');
+    x.shadowBlur = 0; x.setLineDash([]);
+    if (S.now - b.pinged < 0.25) circle(x, p, r + 7, WHITE, null, 1);
+    text(x, b.name, p.x, p.y, 16, NEON, 'center', true);
+    if (b.mode === 'refuse') { x.strokeStyle = WHITE; x.lineWidth = 2.5; x.beginPath(); x.moveTo(p.x - r, p.y - r); x.lineTo(p.x + r, p.y + r); x.stroke(); }
+    const note = { up: '', refuse: 'down', hang: 'silent', zombie: 'lying' }[b.mode] || (live ? 'live' : b.inFile ? 'not live' : 'no file');
+    text(x, note, p.x, p.y + r + 14, 13);
+    x.globalAlpha = 1;
+  }
+
+  // clients
+  for (const c of S.clients) {
+    const p = { x: c.x, y: c.y }, mine = c === S.follow;
+    if (c.gone !== null) {
+      const k = (S.now - c.gone) / 0.7;
+      x.globalAlpha = 1 - k;
+      if (c.happy) circle(x, p, 6 + k * 18, NEON);
+      else { x.strokeStyle = WHITE; x.lineWidth = 2; const s = 6 + k * 6; x.beginPath(); x.moveTo(p.x - s, p.y - s); x.lineTo(p.x + s, p.y + s); x.moveTo(p.x + s, p.y - s); x.lineTo(p.x - s, p.y + s); x.stroke(); }
+      x.globalAlpha = 1;
+      continue;
+    }
+    const small = c.stage === 'queued' ? Math.min(5, queueSlot(0).size / 3.4) : 5;
+    if (c.stage === 'piping' || c.stage === 'half') {
+      const { b, out, moved } = c.session, a = clock * 5 + c.spin, quiet = S.now - moved;
+      circle(x, p, 4, null, NEON);
+      if (out) circle(x, { x: p.x + Math.cos(a) * 8, y: p.y + Math.sin(a) * 8 }, 1.8, null, WHITE);
+      circle(x, { x: p.x - Math.cos(a) * 8, y: p.y - Math.sin(a) * 8 }, 1.8, null, out ? WHITE : NEON);
+      if (b.mode === 'up') {
+        const e = bpos(b), k = (clock * 0.9 + c.spin) % 1;
+        if (out) circle(x, { x: p.x + (e.x - p.x) * k, y: p.y + (e.y - p.y) * k }, 1.8, null, WHITE);
+        circle(x, { x: e.x + (p.x - e.x) * k, y: e.y + (p.y - e.y) * k }, 1.8, null, NEON);
+      } else if (quiet > 0.1) {
+        x.beginPath(); x.strokeStyle = WHITE; x.lineWidth = 2;
+        x.arc(p.x, p.y, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, 1 - quiet / CFG.idle)); x.stroke();
+      }
+    } else {
+      circle(x, p, small, c.stage === 'dialing' ? NEON : null, WHITE, 2);
+      if (c.stage && c.left < CFG.connectWithin) {
+        x.beginPath(); x.strokeStyle = NEON; x.lineWidth = 2;
+        x.arc(p.x, p.y, small + 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * c.left / CFG.connectWithin); x.stroke();
+      }
+    }
+    if (mine) {
+      circle(x, p, 15 + Math.sin(clock * 6) * 2, WHITE, null, 1.5);
+      text(x, 'client ' + c.id, Math.max(42, Math.min(W - 42, p.x)), p.y + (c.stage === 'queued' ? 26 : -26), 13);
+    }
+  }
+
+  // channel messages
+  for (const t of S.tokens) {
+    const a = spot(t.from), b = spot(t.to), k = t.t, p = { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+    x.shadowColor = NEON; x.shadowBlur = 14;
+    circle(x, p, t.text ? 6 : 4, null, NEON);
+    x.shadowBlur = 0;
+    if (t.text) text(x, t.text, p.x + 12, p.y - 12, 13, WHITE, 'left');
+  }
+}
+
+function drawLanes() {
+  const cv = $('lanes'), rows = 16, rh = 24, small = cv.clientWidth < 720;
+  const w = fit(cv, rows * rh + 34), x = cv.getContext('2d');
+  const side = small ? 150 : 310, end = w - side, span = 10, X = t => end - (S.now - t) / span * end;
+  x.save();
+  x.globalAlpha = 0.2; x.strokeStyle = WHITE; x.lineWidth = 1;
+  for (let s = Math.floor(S.now); s > S.now - span; s--) { x.beginPath(); x.moveTo(X(s), 0); x.lineTo(X(s), rows * rh); x.stroke(); }
+  x.restore();
+
+  let hidden = 0;
+  for (const g of S.gs) {
+    const alive = g.died === null;
+    if (g.lane >= rows) { if (alive) hidden++; continue; }
+    const y = g.lane * rh + 14, a = Math.max(0, X(g.born)), b = alive ? end : X(g.died), mine = g.client && g.client === S.follow;
+    if (b < 0) continue;
+    const waits = alive && (g.until || g.wake > S.now);
+    x.strokeStyle = mine || g.lane < 3 ? NEON : WHITE; x.lineWidth = mine ? 4 : 2.5;
+    if (waits) { x.setLineDash([7, 5]); x.lineDashOffset = S.frozen && g.lane === 0 ? 0 : -clock * 24; }
+    x.beginPath(); x.moveTo(a, y); x.lineTo(b, y); x.stroke(); x.setLineDash([]);
+    if (X(g.born) > 0) circle(x, { x: a, y }, 4, null, NEON);
+    if (alive) circle(x, { x: b, y }, 3 + Math.sin(clock * 8 + g.id) * 1.5, null, NEON);
+    else { x.beginPath(); x.moveTo(b, y - 7); x.lineTo(b, y + 7); x.stroke(); }
+    if (alive) {
+      x.save(); x.beginPath(); x.rect(end + 8, y - 12, side - 8, 24); x.clip();
+      const short = g.name.replace('pipe: client to backend', 'pipe out').replace('pipe: backend to client', 'pipe in');
+      text(x, small ? (g.lane < 3 ? g.name : short) : `${short}: ${g.label}`, end + 12, y, 13, WHITE, 'left');
+      x.restore();
+    }
+  }
+  text(x, hidden ? `and ${hidden} more running` : '10s ago', 0, rows * rh + 20, 13, WHITE, 'left');
+  text(x, 'now', end, rows * rh + 20, 13, WHITE, 'center');
+}
+
+// ---------------------------------------------------------------------------
+// Panels
+// ---------------------------------------------------------------------------
+$('cases').innerHTML = CASES.map(([k, code, note]) => `<li id="c-${k}"><code>${code.replace(/</g, '&lt;')}</code><span>0</span><small>${note}</small></li>`).join('');
+$('steps').innerHTML = Object.entries(STAGES).map(([k, [name]]) => `<li id="s-${k}">${name}</li>`).join('');
+$('scenarios').innerHTML = SCENARIOS.map(([name]) => `<button aria-pressed="false">${name}</button>`).join('');
+$('backends').innerHTML = [0, 1, 2, 3, 4].map(i => `<div><strong>b${i + 1}</strong><select id="m${i}" aria-label="State of b${i + 1}">${Object.entries(MODES).map(([k, v]) => `<option value="${k}">${v}</option>`).join('')}</select><label><input type="checkbox" id="f${i}"> In backends.yaml</label></div>`).join('');
+const STATS = [['goroutines now', () => S.gs.filter(g => g.died === null).length], ['goroutines at most', () => S.peak], ['clients connected', () => S.served], ['open sessions', () => S.backends.reduce((n, b) => n + b.sessions.length, 0)], ['waiting', () => S.queue.length], ['live backends', () => S.live.length]];
+$('stats').innerHTML = STATS.map(([name]) => `<div><b>0</b>${name}</div>`).join('');
+
+function fireCase(k) {
+  const li = $('c-' + k);
+  if (S.now - (li.last ?? -1) < 0.15 && S.now >= li.last) return;
+  li.last = S.now;
+  li.classList.remove('fire'); void li.offsetWidth; li.classList.add('fire');
+}
+let shown = null;
+function panels() {
+  STATS.forEach(([, fn], i) => { const el = $('stats').children[i].firstChild, v = String(fn()); if (el.textContent !== v) el.textContent = v; });
+  for (const [k] of CASES) {
+    const li = $('c-' + k), n = String(S.fired[k] || 0);
+    li.classList.toggle('nil', (k === 'tick' || k === 'nudge') && !S.queue.length);
+    if (li.children[1].textContent !== n) li.children[1].textContent = n;
+  }
+  const c = S.follow;
+  if (!c) { $('who').textContent = 'Click a client above to follow it.'; return; }
+  $('who').textContent = c.stage === 'piping' ? `Client ${c.id}: connected, the 5s no longer count.` : c.stage === 'half' ? `Client ${c.id}: done sending, still waiting for the reply.` : c.stage === 'closed' ? `Client ${c.id}: closed.` : `Client ${c.id}: ${c.left.toFixed(1)}s left to get connected.`;
+  if (shown === c && !c.dirty) return;
+  shown = c; c.dirty = false;
+  for (const k in STAGES) { $('s-' + k).className = c.stage === k ? 'on' : c.been[k] ? 'was' : ''; }
+  $('snippet').textContent = !c.stage ? '' : c.stage === 'closed' && !c.been.piping ? 'c.conn.Close()' : STAGES[c.stage][1];
+  $('journey').replaceChildren(...c.journey.slice(-8).reverse().map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+}
+
+// ---------------------------------------------------------------------------
+// Input
+// ---------------------------------------------------------------------------
+$('add1').onclick = () => { const n = S.clients.length; add(1); if (!S.pinned) { S.follow = S.clients[n]; S.follow.dirty = true; } };
+$('add10').onclick = () => add(10);
+$('add100').onclick = () => add(100);
+$('auto').onclick = () => { auto(!autoOn); S.nextAuto = S.now; };
+$('skip').onclick = skip;
+$('pause').onclick = () => pause(!paused);
+$('speed').oninput = e => $('speedv').textContent = e.target.value + 'x';
+$('qmax').onchange = e => S.qmax = +e.target.value;
+$('broken').onchange = e => S.broken = e.target.checked;
+[...$('scenarios').children].forEach((b, i) => b.onclick = () => { run(i); pause(false); });
+for (let i = 0; i < 5; i++) {
+  $('m' + i).onchange = e => mode(i, e.target.value);
+  $('f' + i).onchange = e => S.backends[i].inFile = e.target.checked;
+}
+
+const TIPS = {
+  accept: 'acceptClients: takes new connections from the kernel and hands them to HOT.',
+  hot: 'HOT: the only one who changes the live list and the queue. One message at a time.',
+  chill: 'CHILL: every 30s, or when someone waits, it pings the backends and advises HOT.',
+  file: 'backends.yaml: says who may join. Read again in every round.',
+};
+function under(e) {
+  const r = world.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const near = (p, d) => Math.hypot(p.x - x, p.y - y) < d;
+  const c = S.clients.filter(c => c.gone === null && near(c, 14)).pop();
+  const b = S.backends.find(b => near(bpos(b), 32));
+  const n = Object.keys(TIPS).find(k => near(P[k](), k === 'hot' ? 50 : 38));
+  return { x, y, c: b || n ? (c && near(c, 7) && !b ? c : null) : c, b, n };
+}
+world.onclick = e => {
+  const u = under(e);
+  if (u.c) { S.follow = u.c; S.pinned = true; u.c.dirty = true; }
+  else if (u.b) { const k = Object.keys(MODES); mode(S.backends.indexOf(u.b), k[(k.indexOf(u.b.mode) + 1) % k.length]); }
+};
+world.onpointermove = e => {
+  const u = under(e), tip = $('tip');
+  const t = u.c ? `Client ${u.c.id}: ${u.c.stage ? STAGES[u.c.stage][0].toLowerCase() : 'in the backlog'}. Click to follow.` : u.b ? `${u.b.name}: ${MODES[u.b.mode].toLowerCase()}. Click to change.` : u.n ? TIPS[u.n] : '';
+  world.style.cursor = u.c || u.b ? 'pointer' : 'default';
+  tip.style.opacity = t ? 1 : 0;
+  if (!t) return;
+  tip.textContent = t;
+  tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, u.x + 16)) + 'px';
+  tip.style.top = Math.min(H - tip.offsetHeight, u.y + 16) + 'px';
+};
+world.onpointerleave = () => $('tip').style.opacity = 0;
+
+// ---------------------------------------------------------------------------
+// Channel lab
+// ---------------------------------------------------------------------------
+{
+  let kind = 'open', s = false, r = false, timer = 0;
+  const box = (el, cls, label) => { el.className = 'g ' + cls; el.textContent = label; };
+  const tell = t => $('say').textContent = t;
+  const intro = {
+    open: 'Nobody is waiting yet. Press Send or Receive.',
+    nil: 'A nil channel was never made with make(). Try to use it.',
+    closed: 'This channel was closed with close(ch). Try to use it.',
+  };
+  function reset() {
+    clearTimeout(timer);
+    s = r = false;
+    box($('gs'), '', 'sender'); box($('gr'), '', 'receiver');
+    $('ball').getAnimations().forEach(a => a.cancel());
+    $('ball').style.opacity = 0;
+    $('wire').className = kind;
+    tell(intro[kind]);
+  }
+  function fly() {
+    const d = $('gr').offsetLeft - 92;
+    $('ball').style.opacity = 0;
+    $('ball').animate([{ opacity: 1, transform: 'none' }, { opacity: 1, transform: `translateX(${d}px)`, offset: 0.9 }, { opacity: 0, transform: `translateX(${d}px)` }], { duration: 800, easing: 'ease-in-out' });
+    box($('gs'), 'ok', 'sent'); box($('gr'), 'ok', 'got x');
+    tell('Both were ready, so the value was handed over and both carry on.');
+    timer = setTimeout(reset, 2600);
+    s = r = false;
+  }
+  const busy = () => $('gs').classList.contains('ok') || $('gr').classList.contains('ok');
+  $('send').onclick = () => {
+    if (busy()) reset();
+    if (kind === 'closed') { box($('gs'), 'block', 'panic'); return tell('Sending on a closed channel panics, and the program stops.'); }
+    s = true;
+    if (kind === 'open' && r) return fly();
+    box($('gs'), 'block', 'blocked');
+    $('ball').style.opacity = 1;
+    tell(kind === 'nil' ? 'Sending on a nil channel blocks forever. In a select, that case is simply skipped. HOT uses this to switch off tick and nudge.' : 'The sender stands still until someone receives. Now press Receive.');
+  };
+  $('recv').onclick = () => {
+    if (busy()) reset();
+    if (kind === 'closed') { box($('gr'), 'ok', 'got zero'); return tell('Receiving from a closed channel returns at once, every time, with an empty value.'); }
+    r = true;
+    if (kind === 'open' && s) return fly();
+    box($('gr'), 'block', 'blocked');
+    tell(kind === 'nil' ? 'Receiving from a nil channel blocks forever too, whatever the sender does.' : 'The receiver stands still until someone sends. Now press Send.');
+  };
+  $('labreset').onclick = reset;
+  for (const b of document.querySelectorAll('[data-kind]')) b.onclick = () => {
+    kind = b.dataset.kind;
+    document.querySelectorAll('[data-kind]').forEach(x => x.setAttribute('aria-pressed', x === b));
+    reset();
+  };
+  reset();
+}
+
+// ---------------------------------------------------------------------------
+// Go
+// ---------------------------------------------------------------------------
+fresh();
+drawWorld();
+run(0);
+pause(paused);
+add(5);
+let prev = 0;
+function advance(dt) { for (let left = dt; left > 0; left -= 1 / 60) update(Math.min(left, 1 / 60)); }
+function frame(t) {
+  const dt = Math.min(0.05, (t - prev) / 1000 || 0);
+  prev = t;
+  if (!paused) { clock += dt * Math.min(1.5, +$('speed').value); advance(dt * $('speed').value); }
+  drawWorld(); drawLanes(); panels();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.cutelb = { run, advance, pause, add, get state() { return S; } }; // handy in the console
+}
+</script>
+</body>
+</html>
