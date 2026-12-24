@@ -18,6 +18,7 @@ const connectWithin = 5 * time.Second
 type client struct {
 	conn     net.Conn
 	deadline time.Time
+	failures int
 }
 
 // TODO: emit events on add/remove later (metrics, etc.)
@@ -49,24 +50,37 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 	log.Print("cute-lb started")
 
 	clients := make(chan client)
+	retries := make(chan client)
 	go acceptClients(portListener, clients)
 
 	for {
 		select {
 		case c := <-clients:
-			backendAddress := acquire()
-			if backendAddress == "" {
-				log.Println("No available backend.. closing client connection")
+			assign(c, retries)
+		case c := <-retries:
+			if c.failures > 1 {
+				log.Println("retry failed too.. closing client connection") // TODO: holding queue
 				c.conn.Close()
 				continue
 			}
 
-			go sessionHandler(c, backendAddress)
+			assign(c, retries)
 		case a := <-advice:
 			apply(a)
 		case liveSnapshots <- slices.Clone(registry.backends):
 		}
 	}
+}
+
+func assign(c client, retries chan<- client) {
+	backendAddress := acquire()
+	if backendAddress == "" {
+		log.Println("No available backend.. closing client connection")
+		c.conn.Close()
+		return
+	}
+
+	go sessionHandler(c, backendAddress, retries)
 }
 
 func acceptClients(portListener net.Listener, clients chan<- client) {

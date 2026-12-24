@@ -6,12 +6,13 @@ import (
 	"time"
 )
 
-func sessionHandler(c client, backendAddress string) {
+func sessionHandler(c client, backendAddress string, retries chan<- client) {
 	dialer := net.Dialer{Timeout: 1 * time.Second, Deadline: c.deadline}
 	backendConn, err := dialer.Dial("tcp", backendAddress)
 	if err != nil {
-		log.Println("No available backend.. closing client connection") // TODO: add reliability architecture later (writing somewhere else, holding queue, etc.)
-		c.conn.Close()
+		log.Printf("failed to dial %s: %v", backendAddress, err)
+		c.failures++
+		retries <- c
 		return
 	}
 
