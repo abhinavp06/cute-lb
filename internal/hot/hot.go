@@ -5,12 +5,20 @@ import (
 	"log"
 	"net"
 	"slices"
+	"time"
 
 	"cute-lb/internal/backend"
 	"cute-lb/internal/config"
 	"cute-lb/internal/health"
 	"cute-lb/internal/routing"
 )
+
+const connectWithin = 5 * time.Second
+
+type client struct {
+	conn     net.Conn
+	deadline time.Time
+}
 
 // TODO: emit events on add/remove later (metrics, etc.)
 type register struct {
@@ -40,20 +48,20 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 
 	log.Print("cute-lb started")
 
-	clients := make(chan net.Conn)
+	clients := make(chan client)
 	go acceptClients(portListener, clients)
 
 	for {
 		select {
-		case clientConnection := <-clients:
+		case c := <-clients:
 			backendAddress := acquire()
 			if backendAddress == "" {
 				log.Println("No available backend.. closing client connection")
-				clientConnection.Close()
+				c.conn.Close()
 				continue
 			}
 
-			go sessionHandler(clientConnection, backendAddress)
+			go sessionHandler(c, backendAddress)
 		case a := <-advice:
 			apply(a)
 		case liveSnapshots <- slices.Clone(registry.backends):
@@ -61,7 +69,7 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 	}
 }
 
-func acceptClients(portListener net.Listener, clients chan<- net.Conn) {
+func acceptClients(portListener net.Listener, clients chan<- client) {
 	for {
 		clientConnection, err := portListener.Accept()
 		if err != nil {
@@ -69,7 +77,7 @@ func acceptClients(portListener net.Listener, clients chan<- net.Conn) {
 			continue
 		}
 
-		clients <- clientConnection
+		clients <- client{conn: clientConnection, deadline: time.Now().Add(connectWithin)}
 	}
 }
 
