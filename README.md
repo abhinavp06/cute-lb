@@ -63,6 +63,8 @@ flowchart TB
     ROUND -.->|HTTP GET, healthPort| B
 ```
 
+For more detail, see [docs/architecture.md](docs/architecture.md).
+
 Thick arrows are Go channels. HOT and CHILL never import each other, they only meet through channels:
 
 | Channel | From -> to | Carries |
