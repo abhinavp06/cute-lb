@@ -9,20 +9,31 @@ import (
 	"cute-lb/internal/health"
 )
 
-const interval = 30 * time.Second
+const (
+	interval = 30 * time.Second
+	minGap   = 200 * time.Millisecond
+)
 
 // TODO: improve resilience so hot can trust the advice more (retries, thresholds, etc.)
-func Spawn(path string, liveSnapshots <-chan []backend.Backend) <-chan backend.RegistryAdvice {
+func Spawn(path string, liveSnapshots <-chan []backend.Backend, waiting <-chan struct{}) (<-chan backend.RegistryAdvice, <-chan struct{}) {
 	advice := make(chan backend.RegistryAdvice)
+	roundDone := make(chan struct{})
 
 	go func() {
 		for {
-			time.Sleep(interval)
+			select {
+			case <-time.After(interval):
+			case <-waiting:
+			}
+
 			round(path, liveSnapshots, advice)
+			roundDone <- struct{}{}
+
+			time.Sleep(minGap)
 		}
 	}()
 
-	return advice
+	return advice, roundDone
 }
 
 func round(path string, liveSnapshots <-chan []backend.Backend, advice chan<- backend.RegistryAdvice) {

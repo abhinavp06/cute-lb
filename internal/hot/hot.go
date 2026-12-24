@@ -5,12 +5,21 @@ import (
 	"log"
 	"net"
 	"slices"
+	"time"
 
 	"cute-lb/internal/backend"
 	"cute-lb/internal/config"
 	"cute-lb/internal/health"
 	"cute-lb/internal/routing"
 )
+
+const connectWithin = 5 * time.Second
+
+type client struct {
+	conn     net.Conn
+	deadline time.Time
+	failures int
+}
 
 // TODO: emit events on add/remove later (metrics, etc.)
 type register struct {
@@ -32,7 +41,7 @@ func RegisterBackends(path string) error {
 	return nil
 }
 
-func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan<- []backend.Backend) error {
+func Serve(port string, advice <-chan backend.RegistryAdvice, roundDone <-chan struct{}, liveSnapshots chan<- []backend.Backend, waiting chan<- struct{}) error {
 	portListener, err := net.Listen("tcp", ":"+port)
 	if err != nil {
 		return fmt.Errorf("failed to create listener on :%s: %w", port, err)
@@ -40,28 +49,55 @@ func Serve(port string, advice <-chan backend.RegistryAdvice, liveSnapshots chan
 
 	log.Print("cute-lb started")
 
-	clients := make(chan net.Conn)
+	clients := make(chan client)
+	retries := make(chan client)
 	go acceptClients(portListener, clients)
 
+	ticker := time.NewTicker(100 * time.Millisecond)
+
 	for {
+		var tick <-chan time.Time
+		var nudge chan<- struct{}
+		if len(queue) > 0 {
+			tick = ticker.C
+			nudge = waiting
+		}
+
 		select {
-		case clientConnection := <-clients:
-			backendAddress := acquire()
-			if backendAddress == "" {
-				log.Println("No available backend.. closing client connection")
-				clientConnection.Close()
+		case c := <-clients:
+			assign(c, retries)
+		case c := <-retries:
+			if c.failures > 1 {
+				hold(c)
 				continue
 			}
 
-			go sessionHandler(clientConnection, backendAddress)
+			assign(c, retries)
 		case a := <-advice:
 			apply(a)
+		case <-roundDone:
+			if len(registry.backends) > 0 {
+				release(retries)
+			}
+		case <-tick:
+			dropExpired()
+		case nudge <- struct{}{}:
 		case liveSnapshots <- slices.Clone(registry.backends):
 		}
 	}
 }
 
-func acceptClients(portListener net.Listener, clients chan<- net.Conn) {
+func assign(c client, retries chan<- client) {
+	backendAddress := acquire()
+	if backendAddress == "" {
+		hold(c)
+		return
+	}
+
+	go sessionHandler(c, backendAddress, retries)
+}
+
+func acceptClients(portListener net.Listener, clients chan<- client) {
 	for {
 		clientConnection, err := portListener.Accept()
 		if err != nil {
@@ -69,7 +105,7 @@ func acceptClients(portListener net.Listener, clients chan<- net.Conn) {
 			continue
 		}
 
-		clients <- clientConnection
+		clients <- client{conn: clientConnection, deadline: time.Now().Add(connectWithin)}
 	}
 }
 

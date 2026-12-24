@@ -12,7 +12,7 @@ import (
 )
 
 var client = &http.Client{
-	Timeout: 50 * time.Millisecond,
+	Timeout: 500 * time.Millisecond,
 }
 
 func Check(b backend.Backend) bool {

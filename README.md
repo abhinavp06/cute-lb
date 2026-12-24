@@ -9,7 +9,7 @@ cute-lb is built around two flows:
 - **HOT** is the star. It does one roll call before the show (reads `backends.yaml`, pings every backend, fills its list), then opens the port and serves clients: accept, pick a backend, pipe bytes. Once the doors are open, it never waits on a file read or a health check.
 - **CHILL** is the selfless workhorse backstage. It watches `backends.yaml`, pings backends and tells HOT what to add or remove, and never asks for applause.
 
-HOT owns the live backend list and is the only one who writes to it. Each round, CHILL reads the file, pings every backend in it, compares the healthy ones with a fresh copy of the live list, and sends HOT its advice: what to add and what to remove. HOT trusts that advice and only changes the list when CHILL says so. HOT may be the star, but CHILL is the real backbone.
+HOT owns the live backend list and is the only one who writes to it. Each round, CHILL reads the file, pings every backend in it, compares the healthy ones with a fresh copy of the live list, and sends HOT its advice: what to add and what to remove. HOT trusts that advice and only changes the list when CHILL says so. When clients are stuck waiting for a backend, HOT asks CHILL to look again right away. HOT may be the star, but CHILL is the real backbone.
 
 ```mermaid
 flowchart TB
@@ -22,7 +22,7 @@ flowchart TB
     end
 
     subgraph CHILL[CHILL: background]
-        W[Every 30s] --> PING[Read file, ping backends in it]
+        W[Every 30s, or when clients wait] --> PING[Read file, ping backends in it]
         PING -->|healthy ones| CMP[Compare with live copy]
     end
 
@@ -42,16 +42,17 @@ flowchart TB
         MAIN["main.go<br/>wires HOT and CHILL together"]
 
         subgraph HOT["internal/hot"]
-            ACC["acceptClients<br/>goroutine"] ==>|clients| LOOP{{"Serve: select loop<br/>owns the live list"}}
+            ACC["acceptClients<br/>goroutine"] ==>|clients| LOOP{{"Serve: select loop<br/>owns the live list and the queue"}}
             LOOP -->|one goroutine per client| SES["sessionHandler<br/>dial, then pipe both ways"]
+            SES ==>|retries: dial failed| LOOP
         end
 
         subgraph CHILL["internal/chill"]
-            ROUND["round, every 30s<br/>load, ping, diff"]
+            ROUND["round, every 30s or when nudged<br/>load, ping, diff"]
         end
 
-        LOOP ==>|liveSnapshots| ROUND
-        ROUND ==>|advice: add / remove| LOOP
+        LOOP ==>|liveSnapshots, waiting| ROUND
+        ROUND ==>|advice, roundDone| LOOP
     end
 
     MAIN -.starts.-> HOT
@@ -62,15 +63,20 @@ flowchart TB
     ROUND -.->|HTTP GET, healthPort| B
 ```
 
-Thick arrows are Go channels. HOT and CHILL never import each other, they only meet through these:
+For more detail, see [docs/architecture.md](docs/architecture.md).
+
+Thick arrows are Go channels. HOT and CHILL never import each other, they only meet through channels:
 
 | Channel | From -> to | Carries |
 |---|---|---|
-| `clients` | accept goroutine -> HOT | a new client connection |
+| `clients` | accept goroutine -> HOT | a new client: its connection and its 5s deadline |
+| `retries` | session -> HOT | a client whose dial failed |
 | `liveSnapshots` | HOT -> CHILL | a copy of the live list |
 | `advice` | CHILL -> HOT | one backend and what to do with it (`add` or `remove`) |
+| `waiting` | HOT -> CHILL | a nudge: clients are waiting, look now |
+| `roundDone` | CHILL -> HOT | a signal that the round is over |
 
-All three are unbuffered, so the sender waits until the other side is ready. HOT handles one message at a time, so picking a backend and changing the list can never collide, and no lock is needed.
+All of them are unbuffered, so the sender waits until the other side is ready. HOT handles one message at a time, so picking a backend and changing the list can never collide, and no lock is needed.
 
 ### Packages
 
@@ -81,8 +87,8 @@ All three are unbuffered, so the sender waits until the other side is ready. HOT
 | `internal/config` | reads and validates `backends.yaml`, returns errors instead of exiting | `backend` |
 | `internal/health` | pings one backend or all of them | `backend` |
 | `internal/routing` | random and round robin | - |
-| `internal/hot` | live list, select loop, sessions | `backend`, `config`, `health`, `routing` |
-| `internal/chill` | the 30s round and the diff | `backend`, `config`, `health` |
+| `internal/hot` | live list, select loop, sessions, holding queue | `backend`, `config`, `health`, `routing` |
+| `internal/chill` | the round and the diff | `backend`, `config`, `health` |
 
 ## Flows
 
@@ -97,7 +103,7 @@ flowchart LR
     L --> C["start CHILL"] --> O["open the port"]
 ```
 
-If no backend is healthy, cute-lb still starts. Clients are closed until CHILL finds a backend.
+If no backend is healthy, cute-lb still starts. Clients wait in the holding queue for up to 5s while CHILL looks for a backend.
 
 ### A client connects
 
@@ -108,18 +114,19 @@ sequenceDiagram
     participant H as HOT loop
     participant S as Session goroutine
     participant B as Backend
-    C->>A: TCP connect
+    C->>A: TCP connect, 5s starts
     A->>H: clients
-    H->>H: pick a backend (routing)
     alt live list is empty
-        H-->>C: close
+        H->>H: hold in the queue
     else
+        H->>H: pick a backend (routing)
         H->>S: go sessionHandler
-        S->>B: dial
-        alt dial fails
-            S-->>C: close
-        else
+        S->>B: dial, 1s max
+        alt dial works
             C-->>B: bytes piped both ways
+        else dial fails
+            S->>H: retries
+            H->>H: first failure: pick again<br/>second failure: hold in the queue
         end
     end
 ```
@@ -132,15 +139,16 @@ sequenceDiagram
     participant C as CHILL
     participant B as Backends
     participant H as HOT loop
-    loop every 30s
+    loop every 30s, or when HOT says clients are waiting
         C->>F: read and validate
         Note over C,F: bad file: log it, skip the round
         C->>B: GET healthRoute, one at a time
-        B-->>C: 200 within 50ms means healthy
+        B-->>C: 200 within 500ms means healthy
         H->>C: liveSnapshots
         C->>C: diff healthy with live
         C->>H: advice, one per change
         H->>H: update the live list
+        C->>H: roundDone, even if the round was skipped
     end
 ```
 
@@ -153,6 +161,46 @@ sequenceDiagram
 | no | not pinged | yes | remove |
 
 Two backends are the same if their `host:port` is the same. Removing a backend only affects new clients, open sessions carry on until they end.
+
+### Admission control
+
+The idea is trust: a client that got in is either connected or told no within 5 seconds, and a short blip (like a backend restarting during a deploy) only looks like a slow start.
+
+```mermaid
+flowchart TB
+    A["client accepted<br/>5s starts"] --> E{"live list empty?"}
+    E -->|no| D1["pick a backend, dial"]
+    D1 -->|ok| S[session]
+    D1 -->|fails| D2["pick again, dial"]
+    D2 -->|ok| S
+    D2 -->|fails| F{"queue full?"}
+    E -->|yes| F
+    F -->|yes| X[close]
+    F -->|no| Q["holding queue"]
+    Q -->|5s are up| X
+    Q -->|"CHILL: round done,<br/>live list not empty"| E
+```
+
+The second pick goes through the same routing strategy, so it can land on the same backend. While someone is waiting, HOT tells CHILL, and CHILL runs its normal round early instead of waiting for the 30s:
+
+```mermaid
+flowchart TB
+    W["wait for whichever comes first:<br/>30s passed, or HOT says someone is waiting"] --> R["read file, ping, diff with live copy"]
+    R --> V["advice to HOT: add / remove"]
+    V --> N["tell HOT: round done"]
+    N --> G["rest for 200ms"]
+    G --> W
+```
+
+| Limit | Value |
+|---|---|
+| Longest wait, counted from accept and including dials | 5s |
+| One dial | 1s |
+| Clients in the queue | 1,024, then new ones are closed |
+| Rest between CHILL rounds | 200ms |
+| How often HOT looks for clients whose 5s are up | every 100ms |
+
+HOT owns the queue and the 5s limit, CHILL owns the knocking. New clients take the normal path and don't line up behind the queue, so a few dead backends can't stall everyone else.
 
 ## Configuration
 
@@ -204,19 +252,24 @@ The folder must contain a `backends.yaml`. Edits to it are picked up by the runn
 ## Tradeoffs
 
 - **HOT owns the list, CHILL works from a copy**: CHILL may act on slightly old information, in exchange for a single writer and HOT never waiting on CHILL. A wrong guess is corrected in the next round.
-- **HOT only listens to CHILL**: a backend that dies between rounds keeps getting clients for up to 30s, in exchange for one simple source of advice.
+- **HOT only listens to CHILL**: a backend that dies between rounds keeps getting clients until the next round (up to 30s, or sooner once a client ends up in the queue), in exchange for one simple source of advice.
+- **Picking a backend is blind**: cute-lb has no max connections per backend and looks at no backend metrics. A swamped backend that still accepts connections keeps getting clients, in exchange for simple routing.
 
 ## Roadmap
 
 - [x] Routing strategies: random, round robin
 - [x] Membership control: register healthy backends at boot, add and remove them while running
-- [ ] Admission control: hold clients while no backend is free
+- [x] Admission control: pick again when a dial fails, then hold the client for a short while
 - [ ] Flow control: read vs write speed differences
 
 Hardening:
 
-- [ ] Raise the 50ms ping timeout, or only remove a backend after a few failed pings
+- [ ] Only remove a backend after a few failed pings
+- [ ] Handle a backend whose health check passes but whose traffic port is dead
 - [ ] Ping in parallel
 - [ ] Clean shutdown
 - [ ] Keep a panic in CHILL from taking HOT down
 - [ ] Health metrics
+
+
+**NOTE:** This document is entirely AI-generated (except this Note :).

@@ -1,7 +1,7 @@
 // TODO
 // 0. Common assignment patterns (e.g. round robin, etc.) ✅
 // 1. Flow control: read vs write speed differences
-// 2. Admission control: holding queue for clients waiting for a free backend
+// 2. Admission control: holding queue for clients waiting for a free backend ✅
 // 3. Membership control: register/deregister backends ✅
 
 package main
@@ -36,9 +36,10 @@ func main() {
 	}
 
 	liveSnapshots := make(chan []backend.Backend)
-	advice := chill.Spawn(backendsFile, liveSnapshots)
+	waiting := make(chan struct{})
+	advice, roundDone := chill.Spawn(backendsFile, liveSnapshots, waiting)
 
-	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice, liveSnapshots); err != nil {
+	if err := hot.Serve(os.Getenv("CUTE_LB_PORT"), advice, roundDone, liveSnapshots, waiting); err != nil {
 		log.Fatal(err)
 	}
 }
