@@ -160,8 +160,8 @@ pre { margin: 12px 0; padding: 14px; border: 1px solid rgba(255, 255, 255, .35);
 
 <footer>
   <h3>Good to know</h3>
-  <p>Hops between boxes are slowed down so you can see them, so fewer CHILL rounds fit into 5s than in the real program. For the same reason, a client's 5s only start running down once it gets stuck: a failed dial, a silent backend or the queue.</p>
-  <p style="margin-top:12px">Read more: <a href="architecture.md">architecture</a>, <a href="socket-lifecycle.md">socket lifecycle</a>, <a href="membership-control.md">membership control</a>, <a href="admission-control.md">admission control</a>, <a href="goroutines-and-channels.md">goroutines and channels</a>.</p>
+  <p>Hops between boxes are slowed down so you can see them, so fewer CHILL rounds fit into 5s than in the real program. For the same reason, a client's 5s only start running down once it gets stuck: a failed dial, a silent backend or the queue. The idle timer is 5s here, and 5 minutes in the real program.</p>
+  <p style="margin-top:12px">Read more: <a href="architecture.md">architecture</a>, <a href="socket-lifecycle.md">socket lifecycle</a>, <a href="membership-control.md">membership control</a>, <a href="admission-control.md">admission control</a>, <a href="flow-control.md">flow control</a>, <a href="goroutines-and-channels.md">goroutines and channels</a>.</p>
 </footer>
 
 <script>
@@ -176,6 +176,7 @@ const CFG = {
   interval: 30,      // chill.go
   minGap: 0.2,       // chill.go
   pingTimeout: 0.5,  // health.go
+  idle: 5,           // session.go, really 5 minutes, shortened so you can see it
   hop: 0.22,         // only for the animation
 };
 
@@ -194,8 +195,9 @@ const STAGES = {
   dialing:  ['Dialing', 'dialer := net.Dialer{\n\tTimeout:  1 * time.Second,\n\tDeadline: c.deadline,\n}\nbackendConn, err := dialer.Dial("tcp", backendAddress)'],
   retry:    ['Back to HOT', 'c.failures++\nretries <- c'],
   queued:   ['In the queue', 'queue = append(queue, c)'],
-  piping:   ['Piping', 'go pipe(c.conn, backendConn)\ngo pipe(backendConn, c.conn)'],
-  closed:   ['Closed', 'defer src.Close()\ndefer dst.Close()'],
+  piping:   ['Piping', 'pipes.Go(func() { pipe(c.conn, backendConn, idle) })\npipes.Go(func() { pipe(backendConn, c.conn, idle) })\npipes.Wait()'],
+  half:     ['Done sending', 'if err == io.EOF {\n\tdst.(*net.TCPConn).CloseWrite()\n\treturn\n}'],
+  closed:   ['Closed', 'c.conn.Close()\nbackendConn.Close()'],
 };
 
 const MODES = {
@@ -206,13 +208,14 @@ const MODES = {
 };
 
 const SCENARIOS = [
-  ['All healthy', 'Clients go to HOT, then to a backend. Each one gets a session goroutine, then two pipes.', () => {}],
+  ['All healthy', 'Clients go to HOT, then to a backend. Each one gets a session goroutine, which starts two pipes. A client that is done sending still gets its reply.', () => {}],
   ['One dies', 'b2 dies. A dial to it fails, and the client goes back to HOT for a second pick.', () => { at(0.5, () => mode(1, 'refuse')); at(0.8, () => add(10)); }],
   ['Fleet restart', 'Every backend goes down, then comes back. Clients wait in the queue, then all get in.', () => { auto(false); at(0.4, () => all('refuse')); at(0.6, () => add(14)); at(3.2, () => all('up')); }],
   ['Never back', 'Nothing comes back. Watch the rings run down: every client is closed when its 5s are up.', () => { auto(false); all('refuse'); at(0.3, () => add(10)); }],
   ['Silent backend', 'b1 never answers. A dial to it hangs for 1s, then the client gets a second pick. CHILL removes b1 in its next round.', () => { mode(0, 'hang'); at(0.3, () => add(6)); at(3.5, skip); }],
   ['Queue full', 'The queue only has 12 places here. Everyone after that is closed right away.', () => { auto(false); setQ(12); all('refuse'); at(0.3, () => add(30)); }],
   ['File edited', 'b5 is added to backends.yaml and b1 is taken out. CHILL notices in its next round.', () => { at(1, () => { inFile(4, true); inFile(0, false); }); at(1.5, skip); }],
+  ['Goes silent', 'Every backend goes silent mid-session. No bytes move, so the idle timer closes each session: after 5s here, 5 minutes in real life.', () => { auto(false); at(0.3, () => add(10)); at(2.4, () => all('hang')); }],
   ['Broken file', 'CHILL skips the round and the live list stays as it is, even though b1 is down.', () => { setBroken(true); mode(0, 'refuse'); at(0.5, () => add(8)); at(1, skip); }],
   ['Lying health check', 'Health checks pass but traffic is dead. Clients keep trying until their 5s are up.', () => { auto(false); all('zombie'); at(0.3, () => add(6)); }],
   ['What if: deadlock', 'Not the real code. HOT releases the queue by sending on retries, which only HOT receives from. Everything freezes.', () => { auto(false); S.bug = true; all('refuse'); at(0.3, () => add(6)); at(2.8, () => all('up')); at(5, () => add(8)); }],
@@ -379,17 +382,31 @@ function* session(c, b) {
   c.home = () => sessionSlot(b, c.slot);
   b.sessions.push(c);
   stage(c, 'piping', `connected to ${b.name}, 5s no longer count`);
-  const s = { end: S.now + 3 + Math.random() * 5, epoch: b.epoch, over: false };
-  go('pipe: client to backend', () => pipe(c, b, s, true), c);
-  go('pipe: backend to client', () => pipe(c, b, s, false), c);
+  const s = c.session = { c, b, epoch: b.epoch, end: S.now + 3 + Math.random() * 5, reply: 0, moved: S.now, out: true, in: true, why: '' };
+  go('pipe: client to backend', () => requestLane(s), c);
+  go('pipe: backend to client', () => replyLane(s), c);
+  yield { until: () => !s.out && !s.in, label: 'pipes.Wait()' };
+  b.sessions = b.sessions.filter(x => x !== c);
+  close(c, s.why || 'both sides are done, session closed', !s.why);
 }
 
-function* pipe(c, b, s, first) {
-  yield { until: () => s.over || (first && S.now >= s.end) || b.epoch !== s.epoch, label: 'waiting in Read()' };
-  if (s.over) return;
-  s.over = true;
-  b.sessions = b.sessions.filter(x => x !== c);
-  close(c, b.epoch !== s.epoch ? `${b.name} died, session closed` : 'client is done, session closed', b.epoch === s.epoch);
+function* requestLane(s) {
+  yield { until: () => cut(s) || S.now >= s.end, label: 'waiting in Read()' };
+  s.out = false;
+  if (s.why) return;
+  s.reply = S.now + 0.8 + Math.random() * 0.8;
+  stage(s.c, 'half', 'done sending, the reply lane stays open');
+}
+
+function* replyLane(s) {
+  yield { until: () => cut(s) || (s.reply && S.now >= s.reply && s.b.mode === 'up'), label: 'waiting in Read()' };
+  s.in = false;
+}
+
+function cut(s) {
+  if (!s.why && s.b.epoch !== s.epoch) s.why = `${s.b.name} died, session closed`;
+  if (!s.why && S.now - s.moved >= CFG.idle) s.why = 'no bytes moved, closed by the idle timer';
+  return s.why;
 }
 
 function* chill() {
@@ -556,7 +573,7 @@ function update(dt) {
 
   stepAll();
   S.queue.forEach((c, i) => c.slot = i);
-  for (const b of S.backends) b.sessions.forEach((c, i) => c.slot = i);
+  for (const b of S.backends) b.sessions.forEach((c, i) => { c.slot = i; if (b.mode === 'up') c.session.moved = S.now; });
 
   for (const c of S.clients) {
     if (c.clock) c.left = Math.max(0, c.left - dt);
@@ -715,15 +732,18 @@ function drawWorld() {
       continue;
     }
     const small = c.stage === 'queued' ? Math.min(5, queueSlot(0).size / 3.4) : 5;
-    if (c.stage === 'piping') {
-      const b = S.backends.find(b => b.sessions.includes(c)), a = clock * 5 + c.spin;
+    if (c.stage === 'piping' || c.stage === 'half') {
+      const { b, out, moved } = c.session, a = clock * 5 + c.spin, quiet = S.now - moved;
       circle(x, p, 4, null, NEON);
-      circle(x, { x: p.x + Math.cos(a) * 8, y: p.y + Math.sin(a) * 8 }, 1.8, null, WHITE);
-      circle(x, { x: p.x - Math.cos(a) * 8, y: p.y - Math.sin(a) * 8 }, 1.8, null, WHITE);
-      if (b && b.mode === 'up') {
+      if (out) circle(x, { x: p.x + Math.cos(a) * 8, y: p.y + Math.sin(a) * 8 }, 1.8, null, WHITE);
+      circle(x, { x: p.x - Math.cos(a) * 8, y: p.y - Math.sin(a) * 8 }, 1.8, null, out ? WHITE : NEON);
+      if (b.mode === 'up') {
         const e = bpos(b), k = (clock * 0.9 + c.spin) % 1;
-        circle(x, { x: p.x + (e.x - p.x) * k, y: p.y + (e.y - p.y) * k }, 1.8, null, WHITE);
+        if (out) circle(x, { x: p.x + (e.x - p.x) * k, y: p.y + (e.y - p.y) * k }, 1.8, null, WHITE);
         circle(x, { x: e.x + (p.x - e.x) * k, y: e.y + (p.y - e.y) * k }, 1.8, null, NEON);
+      } else if (quiet > 0.1) {
+        x.beginPath(); x.strokeStyle = WHITE; x.lineWidth = 2;
+        x.arc(p.x, p.y, 9, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0, 1 - quiet / CFG.idle)); x.stroke();
       }
     } else {
       circle(x, p, small, c.stage === 'dialing' ? NEON : null, WHITE, 2);
@@ -807,7 +827,7 @@ function panels() {
   }
   const c = S.follow;
   if (!c) { $('who').textContent = 'Click a client above to follow it.'; return; }
-  $('who').textContent = c.stage === 'piping' ? `Client ${c.id}: connected, the 5s no longer count.` : c.stage === 'closed' ? `Client ${c.id}: closed.` : `Client ${c.id}: ${c.left.toFixed(1)}s left to get connected.`;
+  $('who').textContent = c.stage === 'piping' ? `Client ${c.id}: connected, the 5s no longer count.` : c.stage === 'half' ? `Client ${c.id}: done sending, still waiting for the reply.` : c.stage === 'closed' ? `Client ${c.id}: closed.` : `Client ${c.id}: ${c.left.toFixed(1)}s left to get connected.`;
   if (shown === c && !c.dirty) return;
   shown = c; c.dirty = false;
   for (const k in STAGES) { $('s-' + k).className = c.stage === k ? 'on' : c.been[k] ? 'was' : ''; }

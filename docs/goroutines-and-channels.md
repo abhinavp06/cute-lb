@@ -17,7 +17,7 @@ flowchart TB
 
 - Thick arrows are channels, dotted arrows start a goroutine.
 - Three goroutines always run: HOT, `acceptClients` and CHILL.
-- Each client adds one goroutine while dialing, then two while piping.
+- Each client adds one goroutine while dialing, and two more while piping.
 
 ## Goroutines
 
@@ -42,14 +42,14 @@ flowchart TB
 ### `sessionHandler`
 
 - **Why it exists:** a dial can take up to 1s, and HOT must not wait for it.
-- **What it achieves:** many clients can dial at the same time.
-- **Lives:** until the dial works or fails.
+- **What it achieves:** many clients can dial at the same time, and each session has an owner that cleans up.
+- **Lives:** until the dial fails, or until both pipes are done.
 
 ### `pipe`, two per session
 
 - **Why it exists:** reading blocks, and both directions must flow at the same time.
 - **What it achieves:** requests and replies don't wait for each other.
-- **Lives:** until either side ends.
+- **Lives:** until its side is done sending, or the session breaks or goes idle.
 
 ## Channels
 
@@ -120,6 +120,16 @@ flowchart LR
 
 - CHILL waits on a 30s timer and `waiting` together, a plain sleep couldn't hear the nudge.
 - HOT's 100ms ticker is just one more channel in its `select`.
+
+### Waiting for a group
+
+- `sessionHandler` starts both pipes with a `sync.WaitGroup` and waits until both are done.
+- Neither pipe knows if it is the last one, so `sessionHandler` closes the sockets.
+
+### Timer per session
+
+- `time.AfterFunc` closes the session if nobody restarts it in time.
+- Its function only gets a goroutine when the timer runs out, so a waiting timer costs no goroutine.
 
 ### No deadlocks
 
